@@ -1,29 +1,29 @@
-# Execution Plan — Phase 0 (Setup)
+# Execution Plan — Phase 1 (JSearch Ingestion)
 
-This plan keeps Phase 0 to two small units of work so every requirement is built in order and tested with real output.
+This plan splits Phase 1 into two small units of work, built test-first (TDD) and verified with real output (including bare `pytest`).
 
-## Unit 1: Project skeleton and configuration (TDD)
-1. **Update `.gitignore`** — keep `phases/` and `.env`, and add `__pycache__/`, `*.pyc`, `.venv/`, and `.pytest_cache/`.
-2. **Add `requirements.txt`** — list `requests`, `pandas`, `python-dotenv`, `sqlalchemy`, `psycopg2-binary`, `streamlit`, `fastapi`, `uvicorn`, and `pytest` (unpinned).
-3. **Add `.env.example`** — `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY=in`, and `DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/jobmarket`.
-4. **Add `README.md`** — short placeholder with project name, one-line description, and quickstart commands.
-5. **Create `.venv` and install packages** — `python -m venv .venv` and install `requirements.txt` into `.venv`.
-6. **Test first (red): add `tests/test_config.py`** — smoke test asserting `isinstance(src.config.DATABASE_URL, str)` and `bool(src.config.DATABASE_URL.strip())`. Run `pytest` and quote the failing output (`ModuleNotFoundError`).
-7. **Add `src/__init__.py` and `src/config.py`** — call `load_dotenv()` and expose `DATABASE_URL` (default `postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/jobmarket`), `ADZUNA_COUNTRY` (default `"in"`), `ADZUNA_APP_ID` (`None` if unset), and `ADZUNA_APP_KEY` (`None` if unset).
-8. **Verify (green)** — run `pytest` and `python -c "import src.config"` and quote both passing outputs.
+## Unit 1: JSearch config and client module (TDD)
+1. **Update `.env.example` and `src/config.py`** — replace `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `ADZUNA_COUNTRY` with `RAPIDAPI_KEY` (default `None`) and `JSEARCH_COUNTRY` (default `"in"`), keeping `DATABASE_URL` unchanged. Do **not** touch `.env` or `tests/test_config.py`.
+2. **Test first (red): create `tests/test_jsearch.py`** — test `normalise()` with a small fake JSearch JSON payload (full field mapping, `source == "jsearch"`, and `job_city` missing → fallback to `job_location`), plus tests for `fetch_page()` (missing `RAPIDAPI_KEY` raises `ValueError` without HTTP call; HTTP 429 retries once after `RETRY_WAIT_SECONDS` and succeeds; repeated 5xx raises `RuntimeError` without leaking the key or headers). Run bare `pytest` and quote the failing output.
+3. **Create `src/ingest/__init__.py` and `src/ingest/jsearch.py`** — implement:
+   - `BASE_URL = "https://jsearch.p.rapidapi.com/search-v2"`
+   - `API_HOST = "jsearch.p.rapidapi.com"`
+   - `RETRY_WAIT_SECONDS = 2`
+   - `fetch_page(query, num_pages, date_posted="all")` using `requests.get(..., timeout=30)`, headers `X-RapidAPI-Key` and `X-RapidAPI-Host`, params `query`, `country`, `num_pages`, `date_posted`, single retry on HTTP 429 or 5xx, safe error messages without key or headers, returning `data.get("jobs", [])` (from `payload.get("data") or {}`).
+   - `normalise(job)` mapping all required fields to `raw_jobs` column names, with `job_city` falling back to `job_location` and `source="jsearch"`.
+4. **Verify (green)** — run bare `pytest` and `python -c "import src.config"`, quoting both passing outputs.
 
-## Unit 2: Docker Postgres and idempotent schema setup
-9. **Add `docker-compose.yml`** — service `db`, image `postgres:16`, user `postgres`, password `postgres`, database `jobmarket`, port `127.0.0.1:5432:5432`, named volume `pgdata`.
-10. **Add `sql/001_schema.sql`** — exact `raw_jobs`, `job_skills` (`ON DELETE CASCADE`), and `idx_job_skills_skill` definitions using `IF NOT EXISTS`.
-11. **Add `scripts/setup_db.py`** — read `sql/001_schema.sql`, apply it inside a SQLAlchemy transaction using `DATABASE_URL` from `src/config.py`, print a confirmation line, and query/print tables in the `public` schema.
-12. **Run and verify** — start Postgres with `docker compose up -d db` (running outside the sandbox if Docker config access requires it), run `python scripts/setup_db.py` twice (confirming both succeed), and confirm `raw_jobs` and `job_skills` are listed as existing tables.
+## Unit 2: Ingestion runner, live runs, and duplicate check
+5. **Create `src/ingest/run_ingest.py`** — define `QUERIES = ["data analyst", "data scientist", "business analyst", "analytics engineer"]`, parse `--pages` (integer 1–20, default `5`), loop over queries calling `fetch_page(f"{keyword} jobs in India", num_pages=pages)`, skip rows missing/blank `job_id` (reporting skipped count), upsert into `raw_jobs` using SQLAlchemy inside a transaction with `ON CONFLICT (source, source_job_id) DO UPDATE SET ... fetched_at = NOW()`, print fetched/upserted counts per query, and print total estimated credits used.
+6. **Verify live ingestion** — run `python -m src.ingest.run_ingest --pages 5` (first run), query `SELECT COUNT(*) FROM raw_jobs` (confirm ≥ 100), run `python -m src.ingest.run_ingest --pages 5` a second time, and query `SELECT COUNT(*) FROM raw_jobs` (confirm no duplicates added). Check duplicate count via `GROUP BY source, source_job_id HAVING COUNT(*) > 1`.
 
 ## Tests to write and run
-- `tests/test_config.py`: smoke test that `src.config.DATABASE_URL` is a non-empty string (TDD: red before `src/config.py`, green after).
-- Verification checks: `python -c "import src.config"`, `docker compose up -d db`, `python scripts/setup_db.py` (run twice), a Python/SQL query listing `raw_jobs` and `job_skills`, and full `pytest`.
+- `tests/test_jsearch.py` (TDD: red before `src/ingest/jsearch.py`, green after): `normalise()` field mapping, `job_location` fallback, missing key guard, HTTP 429 single retry success, repeated 5xx error without leaking key/headers.
+- Existing `tests/test_config.py` (untouched) run via bare `pytest`.
+- Live verification: `python -m src.ingest.run_ingest --pages 5` twice + Postgres count and duplicate check.
 
 ## What we will not do
-- Will not create, open, print, log, or stage `.env` or any Adzuna keys.
+- Will not open, print, search, or edit `.env`, nor log `RAPIDAPI_KEY` or request headers.
+- Will not edit `tests/test_config.py` or `sql/001_schema.sql`.
+- Will not add `--date-posted`, `--query`, skill extraction, analytics SQL, Streamlit dashboard, or FastAPI code.
 - Will not use `localhost` anywhere (only `127.0.0.1`).
-- Will not build ingestion, Adzuna API calls, skill extraction, analytics SQL, Streamlit dashboard, or FastAPI code (those belong to later phases).
-- Will not add extra libraries or files beyond the Phase 0 list.
