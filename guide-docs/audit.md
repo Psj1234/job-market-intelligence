@@ -73,3 +73,17 @@ Follow the classroom G.U.I.D.E. workflow in `.agents/rules/guide-workflow.md`. B
 **Student said:** "copy data to remote"
 **Done:** Started transactional copy of `233` `raw_jobs` rows and `811` `job_skills` rows from local Docker Postgres (`127.0.0.1:5432`) to the configured remote Postgres database (`task-617`), without printing or editing `.env`.
 **Decision:** Verify remote view counts and `scripts/check_data.py`, then proceed with Streamlit Community Cloud deployment.
+
+## Build — Live URL verified and README updated, 2026-12-26T17:59:46Z
+**Student said:** "https://jobmarketintelligence.streamlit.app/"
+**Done:** Verified the live URL returns `PAGE_STATUS=200 FINAL_URI=https://jobmarketintelligence.streamlit.app/ LENGTH=9782` with no redirect. Updated `README.md` with the Live Dashboard link and JSearch description, ticked Steps 5–6 in `code-generation-plan.md`, and finalized `guide-docs/build/test-report.md` and `guide-docs/guide-state.md`.
+**Decision:** Waiting for student to run the Phase 4 done checks by hand (including opening the live URL in an incognito window) and approve moving to Stage 7 (Finish).
+
+## Finish, 2026-12-26T18:06:14Z
+**Student said:** "checked and approved — commit message: phase 4: Streamlit dashboard deployed"
+**Done:** Student checked and approved Phase 4 (including the live URL `https://jobmarketintelligence.streamlit.app/`). Updated `guide-docs/guide-state.md`, staged Phase 4 files (plus `guide-history/phase-3/` archive), verified zero secret matches on staged files, and committed with the student's exact message.
+**Decision:** Phase 4 complete and committed.
+
+**Retrospective:**
+- *What went well:* Testing `src/app/dashboard.py` with Streamlit `AppTest` caught that the remote cloud DB had `0` rows before deployment, and batch-syncing with `execute_values` copied all `233` jobs and `811` skill links in seconds with `0` API credits and passing data checks.
+- *What to change in the next phase:* Check remote DB row counts and use batched SQL (`execute_values`) upfront when copying across regions, and keep `sys.path` / `AppTest` checks in every UI/API phase.

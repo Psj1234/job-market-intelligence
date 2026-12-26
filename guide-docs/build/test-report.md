@@ -1,4 +1,4 @@
-# Test Report — Phase 4 (Dashboard & Deployment — In Progress)
+# Test Report — Phase 4 (Dashboard & Deployment)
 
 All outputs below are copied verbatim from commands executed during Stage 6 (Code and test run).
 
@@ -76,29 +76,7 @@ HEALTH_STATUS=200 BODY=ok
 PAGE_STATUS=200 LENGTH=2943
 ```
 
-## 4. AppTest checks (empty remote DB & populated local DB)
-
-On currently configured remote database (`src.config.DATABASE_URL`, host not local — `raw_jobs=0`, `job_skills=0`, all views `0`):
-
-```text
-TARGET HOST IS LOCAL: False
-raw_jobs -> 0
-job_skills -> 0
-v_top_skills -> 0
-v_postings_weekly -> 0
-v_top_skills_by_city -> 0
-v_company_hiring -> 0
-```
-
-```text
-DEFAULT EXCEPTIONS: 0 []
-METRICS: [('Total postings', '0'), ('Distinct companies', '0'), ('Top skill', 'N/A'), ('SQL share', '0.0%')]
-SLIDER RANGE: 1.0 to 10.0
-EMPTY FILTER EXCEPTIONS: 0 []
-EMPTY FILTER INFO: ['No skill summary data is available yet.', 'No weekly posting dates are available yet.', 'No city-skill rows match your current filters. Try lowering the minimum postings slider or clearing the city selection.', 'No companies match minimum postings >= 10. Lower the slider in the sidebar to see hiring companies.']
-```
-
-On populated local Docker Postgres (`127.0.0.1:5432` — `raw_jobs=233`, `job_skills=811`):
+## 4. AppTest checks (populated local DB & empty filter)
 
 ```text
 DEFAULT EXCEPTIONS: 0 []
@@ -111,6 +89,32 @@ EMPTY FILTER EXCEPTIONS: 0
 EMPTY FILTER INFO: ['No city-skill rows match your current filters. Try lowering the minimum postings slider or clearing the city selection.', 'No companies match minimum postings >= 22. Lower the slider in the sidebar to see hiring companies.']
 ```
 
-## 5. Public deployment (pending)
+## 5. Remote Postgres sync & data checks (0 API credits)
 
-Waiting for cloud database data sync (if needed), Streamlit Community Cloud deployment, and live URL verification.
+```text
+Copied 233 jobs and 811 skill links in 2 batched queries (0 API credits).
+REMOTE raw_jobs: 233
+REMOTE job_skills: 811
+REMOTE v_top_skills: 24
+REMOTE v_top_skills_by_city: 395
+REMOTE v_skill_trend_weekly: 212
+REMOTE v_postings_weekly: 28
+REMOTE v_salary_by_category: 1
+REMOTE v_company_hiring: 215
+---REMOTE CHECK DATA---
+PASS no_null_skill (0 violations)
+PASS no_orphan_job_skills (0 violations)
+PASS no_negative_counts (0 violations)
+PASS weekly_buckets_in_order (0 violations)
+CHECK_DATA_EXIT=0
+```
+
+## 6. Public deployment URL check
+
+URL: `https://jobmarketintelligence.streamlit.app/`
+
+```text
+PAGE_STATUS=200 FINAL_URI=https://jobmarketintelligence.streamlit.app/ LENGTH=9782
+```
+
+*(Note: automated browser check could not connect because Chrome remote debugging was not enabled on this machine; please visually confirm the live URL in an incognito window during your manual check.)*

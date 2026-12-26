@@ -22,8 +22,8 @@ Each step will be checked off as it runs in Stage 6 (Code and test run). New tes
 - [x] **Step 4:** Verify `streamlit run src/app/dashboard.py --server.address 127.0.0.1 --server.port 8501` serves `HTTP 200`, and verify empty-filter rendering raises no exception.
 
 ## Unit 2: Streamlit Community Cloud deployment and `README.md`
-- [ ] **Step 5:** Guide the student to push the branch (once committed) and deploy `src/app/dashboard.py` on Streamlit Community Cloud with their cloud Postgres `DATABASE_URL` in Secrets; pause for the student to share the live public URL.
-- [ ] **Step 6:** Verify the live public URL opens without login (`HTTP 200`), update `README.md` with the **"Live Dashboard"** section and `"JSearch"` wording, and write `guide-docs/build/test-report.md` quoting every real output (red, then green, local server check, empty-filter check, and live URL check).
+- [x] **Step 5:** Synced verified local data (`233` jobs, `811` skill links) to the remote DB (0 API credits) and student deployed `src/app/dashboard.py` on Streamlit Community Cloud at `https://jobmarketintelligence.streamlit.app/`.
+- [x] **Step 6:** Verified the live public URL returns `HTTP 200` with no redirect (`https://jobmarketintelligence.streamlit.app/`), updated `README.md` with the **"Live Dashboard"** section and `"JSearch"` wording, and wrote `guide-docs/build/test-report.md` quoting every real output (red, then green, local server check, empty-filter check, remote DB sync, and live URL check).
 
 ## Success criteria mapped to steps
 1. `streamlit run src/app/dashboard.py` opens at `http://127.0.0.1:8501` and every filter works → **Step 4**
