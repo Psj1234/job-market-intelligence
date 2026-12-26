@@ -9,7 +9,7 @@ from src.config import JSEARCH_COUNTRY, RAPIDAPI_KEY
 BASE_URL = "https://jsearch.p.rapidapi.com/search-v2"
 API_HOST = "jsearch.p.rapidapi.com"
 RETRY_WAIT_SECONDS = 2
-REQUEST_TIMEOUT_SECONDS = 30
+REQUEST_TIMEOUT_SECONDS = 60
 
 
 def stable_job_id(raw_job_id: Any) -> Any:
@@ -67,8 +67,11 @@ def fetch_page(
                 timeout=REQUEST_TIMEOUT_SECONDS,
             )
         except requests.RequestException:
+            if attempt == 0:
+                time.sleep(RETRY_WAIT_SECONDS)
+                continue
             raise RuntimeError(
-                "JSearch API request failed due to a network error."
+                "JSearch API request failed due to a network error after retry."
             ) from None
 
         status = response.status_code

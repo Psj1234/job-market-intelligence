@@ -2,9 +2,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import requests
+
 import src.config
 from src.app import dashboard
-from src.ingest import run_ingest
+from src.ingest import jsearch, run_ingest
 from src.transform import run_skills
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -133,3 +135,20 @@ def test_weekly_workflow_yaml_contains_schedule_secrets_and_steps():
         "scripts/check_data.py",
     ):
         assert step in text
+
+
+def test_fetch_page_retries_once_on_timeout_and_uses_60s_timeout(monkeypatch):
+    monkeypatch.setattr(jsearch, "RAPIDAPI_KEY", "fake-key-for-test")
+    resp_ok = MagicMock(status_code=200)
+    resp_ok.json.return_value = {"status": "OK", "data": {"jobs": []}}
+    mock_get = MagicMock(side_effect=[requests.Timeout("timed out"), resp_ok])
+    mock_sleep = MagicMock()
+    monkeypatch.setattr(jsearch.requests, "get", mock_get)
+    monkeypatch.setattr(jsearch.time, "sleep", mock_sleep)
+
+    jobs = jsearch.fetch_page("business analyst jobs in India", num_pages=5)
+
+    assert jobs == []
+    assert mock_get.call_count == 2
+    assert mock_get.call_args.kwargs["timeout"] >= 60
+    mock_sleep.assert_called_once_with(jsearch.RETRY_WAIT_SECONDS)
