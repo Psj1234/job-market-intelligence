@@ -1,8 +1,8 @@
-# Test Report — Phase 4 (Dashboard & Deployment)
+# Test Report — Phase 5 (FastAPI Search API — In Progress)
 
 All outputs below are copied verbatim from commands executed during Stage 6 (Code and test run).
 
-## 1. TDD Red (`tests/test_dashboard.py` before `src/app/dashboard.py`)
+## 1. TDD Red (`tests/test_api.py` before `src/api/main.py`)
 
 Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 
@@ -11,26 +11,28 @@ Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collected 16 items / 1 error
+collected 21 items / 1 error
 
 =================================== ERRORS ====================================
-__________________ ERROR collecting tests/test_dashboard.py ___________________
-ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_dashboard.py'.
+_____________________ ERROR collecting tests/test_api.py ______________________
+ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_api.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 C:\Users\SWAMI\AppData\Local\Programs\Python\Python314\Lib\importlib\__init__.py:88: in import_module
     return _bootstrap._gcd_import(name[level:], package, level)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests\test_dashboard.py:3: in <module>
-    from src.app import dashboard
-E   ModuleNotFoundError: No module named 'src.app'
+tests\test_api.py:6: in <module>
+    from src.api.main import app, get_db, normalise_database_url
+E   ModuleNotFoundError: No module named 'src.api'
 =========================== short test summary info ===========================
-ERROR tests/test_dashboard.py
+ERROR tests/test_api.py
 !!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
-============================== 1 error in 1.69s ===============================
+========================= 1 warning, 1 error in 3.33s =========================
 ```
 
-## 2. TDD Green (`tests/test_dashboard.py` after `src/app/dashboard.py`)
+## 2. TDD Green (`tests/test_api.py` after `src/api/main.py` and DB override on 422 tests)
+
+*(Note: on the first green run, the two `422` tests missed `_override_db(MagicMock())`, showing FastAPI resolves `Depends(get_db)` before validation errors. Adding `_override_db(MagicMock())` made all 28 tests 100% database-free.)*
 
 Command: `.\.venv\Scripts\pytest.exe -v` (exit code `0`)
 
@@ -40,81 +42,39 @@ platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0 -- D:\vs\projects\jo
 cachedir: .pytest_cache
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collecting ... collected 21 items
+collecting ... collected 28 items
 
-tests/test_config.py::test_database_url_is_non_empty_string PASSED       [  4%]
-tests/test_dashboard.py::test_normalise_database_url_rewrites_postgres_schemes PASSED [  9%]
-tests/test_dashboard.py::test_compute_kpis_from_views_and_empty_frames PASSED [ 14%]
-tests/test_dashboard.py::test_filter_city_skills_handles_all_subset_and_empty PASSED [ 19%]
-tests/test_dashboard.py::test_filter_companies_handles_threshold_and_empty PASSED [ 23%]
-tests/test_dashboard.py::test_queries_read_only_from_views_never_raw_tables PASSED [ 28%]
-tests/test_jsearch.py::test_normalise_maps_all_fields PASSED             [ 33%]
-tests/test_jsearch.py::test_normalise_falls_back_to_job_location_when_city_missing PASSED [ 38%]
-tests/test_jsearch.py::test_fetch_page_raises_without_api_key PASSED     [ 42%]
-tests/test_jsearch.py::test_fetch_page_retries_once_on_429_and_succeeds PASSED [ 47%]
-tests/test_jsearch.py::test_fetch_page_raises_clear_error_after_5xx_without_leaking_key PASSED [ 52%]
-tests/test_jsearch.py::test_normalise_extracts_stable_id_from_rotating_jsearch_v2_job_id PASSED [ 57%]
-tests/test_skills.py::test_skill_patterns_match_exact_24_skills PASSED   [ 61%]
-tests/test_skills.py::test_extract_skills_handles_variants_and_case PASSED [ 66%]
-tests/test_skills.py::test_extract_skills_respects_word_boundaries_and_capital_r PASSED [ 71%]
-tests/test_skills.py::test_extract_job_skills_handles_none_and_tracks_title_only PASSED [ 76%]
-tests/test_views_and_checks.py::test_parse_checks_extracts_named_queries PASSED [ 80%]
-tests/test_views_and_checks.py::test_run_checks_returns_zero_when_all_pass PASSED [ 85%]
-tests/test_views_and_checks.py::test_run_checks_returns_nonzero_when_any_fails PASSED [ 90%]
-tests/test_views_and_checks.py::test_views_sql_defines_all_six_views_idempotently PASSED [ 95%]
+tests/test_api.py::test_normalise_database_url_rewrites_postgres_schemes PASSED [  3%]
+tests/test_api.py::test_search_returns_jobs_with_sorted_skills PASSED    [  7%]
+tests/test_api.py::test_search_passes_city_and_limit_parameters PASSED   [ 10%]
+tests/test_api.py::test_search_returns_422_for_missing_or_empty_q PASSED [ 14%]
+tests/test_api.py::test_search_returns_422_for_invalid_limit PASSED      [ 17%]
+tests/test_api.py::test_skills_with_and_without_city PASSED              [ 21%]
+tests/test_api.py::test_stats_returns_market_summary PASSED              [ 25%]
+...
 tests/test_views_and_checks.py::test_checks_sql_contains_all_four_checks PASSED [100%]
 
-============================= 21 passed in 5.39s ==============================
+======================== 28 passed, 1 warning in 5.92s ========================
 ```
 
-`git diff tests/test_config.py tests/test_jsearch.py tests/test_skills.py tests/test_views_and_checks.py` → *(empty — untouched).*
+`git diff tests/test_config.py tests/test_jsearch.py tests/test_skills.py tests/test_views_and_checks.py tests/test_dashboard.py` → *(empty — untouched).*
 
-## 3. Local Streamlit server probe (`http://127.0.0.1:8501`)
+## 3. Local `uvicorn` & `curl` verification (`http://127.0.0.1:8000`)
 
 ```text
-HEALTH_STATUS=200 BODY=ok
-PAGE_STATUS=200 LENGTH=2943
+---DOCS---
+DOCS_HTTP=200
+---SEARCH MISSING Q (422)---
+{"detail":[{"type":"missing","loc":["query","q"],"msg":"Field required","input":null}]}
+SEARCH_NO_Q_HTTP=422
+---SEARCH POWER BI (LIMIT 3)---
+[{"job_id":1,"title":"Data Analyst - Data Management, Data Cleaning, Data Visualization","company":"visionary outsourcing services","city":"Gurugram","url":"https://www.shine.com/jobs/data-analyst-data-management-data-cleaning-data-visualization/visionary-outsourcing-services/20445175","posted_at":"2026-12-24T21:00:00Z","skills":["data visualisation","excel","power bi","python","sql","tableau"]},{"job_id":168,"title":"Analytics Engineer II | Bangalore, IN","company":"Swiss Re","city":"Bengaluru","url":"https://www.efinancialcareers.com/jobs-India-Bangalore-Analytics_Engineer_II.id25113654","posted_at":"2026-12-24T00:00:00Z","skills":["azure","etl","git","power bi","python","sql"]},{"job_id":23,"title":"Senior Business Analysts","company":"John Cockerill","city":"India","url":"https://in.linkedin.com/jobs/view/senior-business-analysts-at-john-cockerill-4506191535","posted_at":"2026-12-24T00:00:00Z","skills":["azure","power bi","python","sql"]}]
+---SKILLS BENGALURU---
+[{"skill":"sql","postings":15},{"skill":"python","postings":14},{"skill":"statistics","postings":8},{"skill":"etl","postings":7},{"skill":"machine learning","postings":7},{"skill":"power bi","postings":7},{"skill":"excel","postings":5},{"skill":"git","postings":5},{"skill":"spark","postings":5},{"skill":"tableau","postings":5},{"skill":"azure","postings":4},{"skill":"pandas","postings":4},{"skill":"aws","postings":3},{"skill":"docker","postings":3},{"skill":"airflow","postings":2},{"skill":"data visualisation","postings":2},{"skill":"dbt","postings":2},{"skill":"deep learning","postings":2},{"skill":"gcp","postings":2},{"skill":"nlp","postings":2},{"skill":"numpy","postings":2},{"skill":"r","postings":2},{"skill":"scikit-learn","postings":2}]
+---STATS---
+{"total_postings":233,"distinct_companies":215,"earliest_posted_at":"2012-07-27T06:03:35Z","latest_posted_at":"2026-12-25T08:00:00Z","last_ingest_at":"2026-12-25T19:17:27.024519Z"}
 ```
 
-## 4. AppTest checks (populated local DB & empty filter)
+## 4. Public Render deployment (pending)
 
-```text
-DEFAULT EXCEPTIONS: 0 []
-METRICS: [('Total postings', '233'), ('Distinct companies', '215'), ('Top skill', 'sql'), ('SQL share', '49.8%')]
-CITY OPTIONS COUNT: 48 FIRST 5: ['Ajmer', 'Anywhere', 'Bagaluru', 'Bengaluru', 'Bengaluru, Karnataka   (+2 others)']
-SLIDER RANGE: 1.0 to 22.0
-FILTERED (Bengaluru, >=2) EXCEPTIONS: 0
-FILTERED INFO: []
-EMPTY FILTER EXCEPTIONS: 0
-EMPTY FILTER INFO: ['No city-skill rows match your current filters. Try lowering the minimum postings slider or clearing the city selection.', 'No companies match minimum postings >= 22. Lower the slider in the sidebar to see hiring companies.']
-```
-
-## 5. Remote Postgres sync & data checks (0 API credits)
-
-```text
-Copied 233 jobs and 811 skill links in 2 batched queries (0 API credits).
-REMOTE raw_jobs: 233
-REMOTE job_skills: 811
-REMOTE v_top_skills: 24
-REMOTE v_top_skills_by_city: 395
-REMOTE v_skill_trend_weekly: 212
-REMOTE v_postings_weekly: 28
-REMOTE v_salary_by_category: 1
-REMOTE v_company_hiring: 215
----REMOTE CHECK DATA---
-PASS no_null_skill (0 violations)
-PASS no_orphan_job_skills (0 violations)
-PASS no_negative_counts (0 violations)
-PASS weekly_buckets_in_order (0 violations)
-CHECK_DATA_EXIT=0
-```
-
-## 6. Public deployment URL check
-
-URL: `https://jobmarketintelligence.streamlit.app/`
-
-```text
-PAGE_STATUS=200 FINAL_URI=https://jobmarketintelligence.streamlit.app/ LENGTH=9782
-```
-
-*(Note: automated browser check could not connect because Chrome remote debugging was not enabled on this machine; please visually confirm the live URL in an incognito window during your manual check.)*
+Waiting for student to deploy on Render and share the live public URL.

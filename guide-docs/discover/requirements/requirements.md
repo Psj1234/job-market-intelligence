@@ -1,17 +1,16 @@
-# Requirements — Phase 4 (Dashboard & Deployment)
+# Requirements — Phase 5 (FastAPI Search API)
 
 ## Goal
-Build a Streamlit dashboard (`src/app/dashboard.py`) backed strictly by the Phase 3 SQL views, verify it locally at `http://127.0.0.1:8501`, deploy it publicly on Streamlit Community Cloud using the student's existing cloud Postgres database (via Secrets), and record the live URL in `README.md`.
+Build a read-only FastAPI service (`src/api/main.py`) exposing `/search`, `/skills`, and `/stats` with Pydantic response models and mocked `TestClient` tests, verify it locally at `http://127.0.0.1:8000`, deploy it publicly on Render, and add the live URL to `README.md`.
 
 ## Functional Requirements (with tests)
-- **R1. Cloud-ready DB URL resolution:** Read `st.secrets["DATABASE_URL"]` first (safely handling absent `secrets.toml`), else fall back to `src.config.DATABASE_URL`; rewrite `postgres://` or `postgresql://` to `postgresql+psycopg2://`. *Test:* `tests/test_dashboard.py` checks URL normalisation and secret fallback (TDD: red before code, green after).
-- **R2. Views-only cached loading:** Query only `v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, and `v_company_hiring` (never `raw_jobs` or `job_skills`), cached with `@st.cache_data(ttl=3600)`. *Test:* unit test verifies no raw table names appear in SQL queries.
-- **R3. Sidebar filters & empty states:** `city` multi-select (options from `v_top_skills_by_city`, default empty = all cities); `minimum postings` slider (`1` to `max(10, max_postings_seen)`, default `1`) applied to both city-skills and company hiring. Empty filter results show `st.info(...)`, never an exception. *Test:* unit tests for filtering with matching and non-matching inputs + live local check.
-- **R4. KPI row, Altair charts & table:** KPIs (`total postings`, `distinct companies`, `top skill`, `SQL share %`) computed from views; Altair charts with title + one-line "so what" caption for top 15 skills (`v_top_skills`), weekly postings (`v_postings_weekly`), and top skills for selected cities (`v_top_skills_by_city`); table for `v_company_hiring`. *Test:* unit tests for KPI math (including empty frames) + local visual/HTTP verification at `http://127.0.0.1:8501`.
-- **R5. Public deployment & README:** Deploy on Streamlit Community Cloud (student sets `DATABASE_URL` secret to their populated cloud Postgres DB), verify public URL opens without login, and add the live URL to `README.md` (updating "Adzuna" → "JSearch"). *Test:* verify public URL HTTP response and inspect `README.md`.
+- **R1. Dependency & DB setup:** Add `httpx` to `requirements.txt` and install it into `.venv` so FastAPI `TestClient` works. `src/api/main.py` normalises `postgres://` / `postgresql://` → `postgresql+psycopg2://`, uses `src.config.DATABASE_URL` with `pool_pre_ping=True`, and injects connections via `Depends(get_db)` for clean test overrides. *Test:* mocked `TestClient` tests run without live Postgres.
+- **R2. `GET /search?q=&city=&limit=`:** Validates `q: str = Query(..., min_length=1)` and `limit: int = Query(default=20, ge=1, le=100)` (`422` when `q` is missing/empty or `limit` is out of range). Uses parameterized `ILIKE` on `raw_jobs.title` and `description` (and `location` if `city` is given), returning `list[JobSearchResult]` (`job_id`, `title`, `company`, `city`, `url`, `posted_at`, `skills` sorted alphabetically). *Test:* `tests/test_api.py` (TDD: red before code, green after) checks valid search, city filter, missing `q` → `422`, `limit > 100` → `422`; live `curl "http://127.0.0.1:8000/search?q=power%20bi"` returns results.
+- **R3. `GET /skills?city=`:** Queries `v_top_skills_by_city` — filters `LOWER(city) = LOWER(:city)` when provided, else aggregates `SUM(postings)` grouped by `skill`, returning `list[SkillCount]` (`skill`, `postings`) ordered by `postings DESC, skill ASC`. *Test:* `tests/test_api.py` checks both city-filtered and unfiltered calls.
+- **R4. `GET /stats`:** Queries `raw_jobs` and returns `MarketStats` (`total_postings`, `distinct_companies`, `earliest_posted_at`, `latest_posted_at`, `last_ingest_at`). *Test:* `tests/test_api.py` checks response schema and values.
+- **R5. Docs & Render deployment:** `/docs` loads locally (`uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8000`), service deploys publicly on Render (`uvicorn src.api.main:app --host 0.0.0.0 --port $PORT`, `DATABASE_URL` env var), and the live URL is added to `README.md`. *Test:* verify `/docs` and live URL open.
 
 ## Guardrails
-- **Views only:** Never query `raw_jobs` or `job_skills` from `src/app/dashboard.py`.
-- **Secret protection:** Never open, print, search, or commit `.env`, `.env.local`, or `.streamlit/secrets.toml`.
-- **No crash on empty filters:** Every widget gracefully renders a clear message when filtered DataFrames are empty.
-- **Loopback & scope:** Use `127.0.0.1:8501` (never `localhost`); do not touch Phase 0–3 tests or build FastAPI/scheduler code.
+- **SQL injection safety:** Every query parameter uses bound SQLAlchemy parameters (`:q`, `:city`, `:limit`).
+- **No secrets leaked:** Never open, print, search, or commit `.env` / `.env.local`.
+- **Loopback & scope:** Use `127.0.0.1` (never `localhost`) in commands and docs; do not edit Phase 0–4 tests or build scheduler/automation code.
