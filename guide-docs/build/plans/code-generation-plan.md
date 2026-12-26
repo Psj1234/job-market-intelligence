@@ -1,28 +1,33 @@
-# Code Generation Plan — Phase 3 (Analytics SQL & Data Checks)
+# Code Generation Plan — Phase 4 (Dashboard & Deployment)
 
 Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
 
-## Unit 1: Tests, data checks, and analytics views (TDD)
-- [x] **Step 1 (TDD — Red):** Create `tests/test_views_and_checks.py` testing:
-  - `parse_checks(sql_text)` in `scripts/check_data.py` extracts `-- check: <name>` blocks cleanly
-  - `run_checks()` returns `0` and prints `PASS` when every check returns `0` violations
-  - `run_checks()` returns `1` (non-zero) and prints `FAIL` when any check returns `> 0` violations
-  - `sql/002_views.sql` defines all six required views with `CREATE OR REPLACE VIEW` and exact column names (`v_top_skills`, `v_top_skills_by_city`, `v_skill_trend_weekly`, `v_postings_weekly`, `v_salary_by_category`, `v_company_hiring`)
+## Unit 1: Dashboard module and local verification (TDD)
+- [x] **Step 1 (TDD — Red):** Create `tests/test_dashboard.py` testing:
+  - `normalise_database_url()` rewrites `postgres://` and `postgresql://` to `postgresql+psycopg2://` and leaves `postgresql+psycopg2://` unchanged
+  - `compute_kpis()` returns exact `(total_postings, distinct_companies, top_skill, sql_share_pct)` and safely handles empty DataFrames
+  - `filter_city_skills()` handles empty selection (= all cities), multi-city filtering, minimum postings threshold, and empty results
+  - `filter_companies()` filters by `min_postings` and handles empty results
+  - SQL queries in `src/app/dashboard.py` read strictly from the four views (`v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, `v_company_hiring`) and never reference `raw_jobs` or `job_skills`
   Run `.\.venv\Scripts\pytest.exe` and record the real failing output.
-- [x] **Step 2:** Create `sql/checks.sql` with four named `SELECT` violation-count checks (`-- check: no_null_skill`, `-- check: no_orphan_job_skills`, `-- check: no_negative_counts`, `-- check: weekly_buckets_in_order`).
-- [x] **Step 3:** Create `scripts/check_data.py` to parse `sql/checks.sql`, execute each check via SQLAlchemy using `src.config.DATABASE_URL`, print `PASS`/`FAIL` with violation counts, and exit non-zero if any check fails.
-- [x] **Step 4:** Create `sql/002_views.sql` defining all six views with `CREATE OR REPLACE VIEW` reading strictly from `raw_jobs` and `job_skills` (matching decisions Q1–Q5).
-- [x] **Step 5:** Create `scripts/run_views.py` to apply `sql/002_views.sql` inside a SQLAlchemy transaction using `src.config.DATABASE_URL` and print the applied views.
-- [x] **Step 6 (TDD — Green):** Run `.\.venv\Scripts\pytest.exe -v` and confirm all tests pass (including untouched Phase 0–2 tests).
+- [x] **Step 2 (TDD — Green):** Create `src/app/__init__.py` and `src/app/dashboard.py` with:
+  - `normalise_database_url()` and `get_database_url()` (checks `st.secrets["DATABASE_URL"]` safely, falls back to `src.config.DATABASE_URL`)
+  - `@st.cache_data(ttl=3600)` view loaders for `v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, `v_company_hiring`
+  - pure helper functions `compute_kpis()`, `filter_city_skills()`, `filter_companies()`
+  - sidebar `city` multi-select (default empty = all cities) and `minimum postings` slider (`1` to `max(10, max_postings_seen)`, default `1`)
+  - KPI row (`Total postings`, `Distinct companies`, `Top skill`, `SQL share`)
+  - three Altair charts (each with title and one-line "so what" caption) + `v_company_hiring` table
+  - `st.info(...)` empty-filter messages (no exceptions)
+- [x] **Step 3:** Run `.\.venv\Scripts\pytest.exe -v` (confirm all tests pass, including untouched Phase 0–3 tests).
+- [x] **Step 4:** Verify `streamlit run src/app/dashboard.py --server.address 127.0.0.1 --server.port 8501` serves `HTTP 200`, and verify empty-filter rendering raises no exception.
 
-## Unit 2: Live Postgres execution and verification
-- [x] **Step 7:** Ensure Postgres is healthy (`docker compose up -d --wait db`), run `.\.venv\Scripts\python.exe scripts/run_views.py` **twice**. Record both real outputs.
-- [x] **Step 8:** Query `SELECT COUNT(*)` for all six views plus sample rows from `v_top_skills`, `v_salary_by_category`, and `v_company_hiring`, and verify exact column names in Postgres (`information_schema.columns`).
-- [x] **Step 9:** Run `.\.venv\Scripts\python.exe scripts/check_data.py` (confirm exit code `0` and every check `PASS`), and write `guide-docs/build/test-report.md` quoting every real output (red, then green, plus live runs and SQL outputs).
+## Unit 2: Streamlit Community Cloud deployment and `README.md`
+- [ ] **Step 5:** Guide the student to push the branch (once committed) and deploy `src/app/dashboard.py` on Streamlit Community Cloud with their cloud Postgres `DATABASE_URL` in Secrets; pause for the student to share the live public URL.
+- [ ] **Step 6:** Verify the live public URL opens without login (`HTTP 200`), update `README.md` with the **"Live Dashboard"** section and `"JSearch"` wording, and write `guide-docs/build/test-report.md` quoting every real output (red, then green, local server check, empty-filter check, and live URL check).
 
 ## Success criteria mapped to steps
-1. `python scripts/run_views.py` succeeds, twice → **Step 7**
-2. Every view returns rows; show `SELECT COUNT(*)` for each → **Step 8**
-3. `python scripts/check_data.py` exits 0 and prints each check PASS → **Step 9**
-4. `pytest` passes → **Step 6, Step 9**
-5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 6, Step 9**
+1. `streamlit run src/app/dashboard.py` opens at `http://127.0.0.1:8501` and every filter works → **Step 4**
+2. A public URL opens without login — print the URL → **Step 5, Step 6**
+3. No exception when a filter matches nothing → **Step 1, Step 2, Step 4**
+4. `pytest` passes → **Step 3**
+5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 3, Step 6**

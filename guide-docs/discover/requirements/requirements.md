@@ -1,22 +1,17 @@
-# Requirements — Phase 3 (Analytics SQL & Data Checks)
+# Requirements — Phase 4 (Dashboard & Deployment)
 
 ## Goal
-Create six read-only PostgreSQL analytics views over `raw_jobs` and `job_skills`, an idempotent script to apply them, SQL data-quality checks, and a script that runs the checks and exits non-zero on failure.
+Build a Streamlit dashboard (`src/app/dashboard.py`) backed strictly by the Phase 3 SQL views, verify it locally at `http://127.0.0.1:8501`, deploy it publicly on Streamlit Community Cloud using the student's existing cloud Postgres database (via Secrets), and record the live URL in `README.md`.
 
 ## Functional Requirements (with tests)
-- **R1. Analytics views (`sql/002_views.sql`):** Define all six views with `CREATE OR REPLACE VIEW` reading only from `raw_jobs` and `job_skills`:
-  - `v_top_skills(skill, postings, share_pct)` — `share_pct` = % of **all** `raw_jobs` postings rounded to 1 decimal place.
-  - `v_top_skills_by_city(city, skill, postings)` — uses `raw_jobs.location` (excluding `NULL`/blank) as `city`.
-  - `v_skill_trend_weekly(week, skill, postings)` — `date_trunc('week', posted_at)::date` for `posted_at IS NOT NULL`, ordered by `week ASC`.
-  - `v_postings_weekly(week, postings)` — `date_trunc('week', posted_at)::date` for `posted_at IS NOT NULL`, ordered by `week ASC`.
-  - `v_salary_by_category(category, median_salary_min, median_salary_max, n_postings)` — filters `WHERE salary_min IS NOT NULL OR salary_max IS NOT NULL`; medians via `PERCENTILE_CONT(0.5)` rounded to 2 decimals.
-  - `v_company_hiring(company, postings, top_skill)` — all non-null companies (`LEFT JOIN` so 0-skill companies show `top_skill = NULL`); ties broken alphabetically by `skill ASC`.
-  - *Test:* `SELECT COUNT(*)` returns `> 0` for all six views; `tests/test_views_and_checks.py` checks existence and exact column names.
-- **R2. View applier (`scripts/run_views.py`):** Applies `sql/002_views.sql` inside a SQLAlchemy transaction using `src.config.DATABASE_URL`, safe to run twice. *Test:* run twice; both succeed.
-- **R3. Data checks (`sql/checks.sql`):** Four named `SELECT` queries tagged `-- check: <name>`, each returning an integer violation count (`0` = `PASS`): `no_null_skill`, `no_orphan_job_skills`, `no_negative_counts`, `weekly_buckets_in_order`. *Test:* runnable in `psql` and via `scripts/check_data.py`.
-- **R4. Check runner (`scripts/check_data.py`):** Parses and executes each named query in `sql/checks.sql`, prints `PASS`/`FAIL` per check (with violation count), and exits non-zero if any fails. *Test:* TDD unit tests in `tests/test_views_and_checks.py` (red before code, green after) covering parser and non-zero exit on violation; live run exits `0` with all checks `PASS`.
+- **R1. Cloud-ready DB URL resolution:** Read `st.secrets["DATABASE_URL"]` first (safely handling absent `secrets.toml`), else fall back to `src.config.DATABASE_URL`; rewrite `postgres://` or `postgresql://` to `postgresql+psycopg2://`. *Test:* `tests/test_dashboard.py` checks URL normalisation and secret fallback (TDD: red before code, green after).
+- **R2. Views-only cached loading:** Query only `v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, and `v_company_hiring` (never `raw_jobs` or `job_skills`), cached with `@st.cache_data(ttl=3600)`. *Test:* unit test verifies no raw table names appear in SQL queries.
+- **R3. Sidebar filters & empty states:** `city` multi-select (options from `v_top_skills_by_city`, default empty = all cities); `minimum postings` slider (`1` to `max(10, max_postings_seen)`, default `1`) applied to both city-skills and company hiring. Empty filter results show `st.info(...)`, never an exception. *Test:* unit tests for filtering with matching and non-matching inputs + live local check.
+- **R4. KPI row, Altair charts & table:** KPIs (`total postings`, `distinct companies`, `top skill`, `SQL share %`) computed from views; Altair charts with title + one-line "so what" caption for top 15 skills (`v_top_skills`), weekly postings (`v_postings_weekly`), and top skills for selected cities (`v_top_skills_by_city`); table for `v_company_hiring`. *Test:* unit tests for KPI math (including empty frames) + local visual/HTTP verification at `http://127.0.0.1:8501`.
+- **R5. Public deployment & README:** Deploy on Streamlit Community Cloud (student sets `DATABASE_URL` secret to their populated cloud Postgres DB), verify public URL opens without login, and add the live URL to `README.md` (updating "Adzuna" → "JSearch"). *Test:* verify public URL HTTP response and inspect `README.md`.
 
 ## Guardrails
-- **Tables untouched:** Views read only from `raw_jobs` and `job_skills`; never alter `sql/001_schema.sql`.
-- **Idempotency:** `CREATE OR REPLACE VIEW` makes repeated `run_views.py` calls safe.
-- **Scope & safety:** Do not modify Phase 0–2 tests or `.env`; use `127.0.0.1` only; 0 RapidAPI credits used.
+- **Views only:** Never query `raw_jobs` or `job_skills` from `src/app/dashboard.py`.
+- **Secret protection:** Never open, print, search, or commit `.env`, `.env.local`, or `.streamlit/secrets.toml`.
+- **No crash on empty filters:** Every widget gracefully renders a clear message when filtered DataFrames are empty.
+- **Loopback & scope:** Use `127.0.0.1:8501` (never `localhost`); do not touch Phase 0–3 tests or build FastAPI/scheduler code.

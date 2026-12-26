@@ -1,31 +1,38 @@
-# Execution Plan — Phase 3 (Analytics SQL & Data Checks)
+# Execution Plan — Phase 4 (Dashboard & Deployment)
 
-This plan splits Phase 3 into two small units of work, built test-first (TDD) and verified with bare `pytest` plus real Postgres queries.
+This plan splits Phase 4 into two small units of work, built test-first (TDD) and verified with bare `pytest`, local Streamlit server checks, and a live Streamlit Community Cloud URL.
 
-## Unit 1: Tests, SQL check parser/runner, and view applier (TDD)
-1. **Test first (red): create `tests/test_views_and_checks.py`** — test:
-   - `parse_checks(sql_text)` in `scripts/check_data.py` extracts all `-- check: <name>` queries cleanly
-   - `run_checks()` returns `0` exit code and prints `PASS` when all checks return `0` violations
-   - `run_checks()` returns non-zero exit code (`1`) and prints `FAIL` when any check returns `> 0` violations
-   - `sql/002_views.sql` defines all six view names with `CREATE OR REPLACE VIEW` and expected column names in order
-   Run bare `pytest` and quote the failing output.
-2. **Create `scripts/check_data.py` and `sql/checks.sql`** — implement the four named checks (`no_null_skill`, `no_orphan_job_skills`, `no_negative_counts`, `weekly_buckets_in_order`) in `sql/checks.sql`, and implement `parse_checks()`, `run_checks()`, and CLI exit code handling in `scripts/check_data.py`.
-3. **Create `sql/002_views.sql` and `scripts/run_views.py`** — implement all six views (`v_top_skills`, `v_top_skills_by_city`, `v_skill_trend_weekly`, `v_postings_weekly`, `v_salary_by_category`, `v_company_hiring`) reading strictly from `raw_jobs` and `job_skills` with `CREATE OR REPLACE VIEW`, plus `scripts/run_views.py` applying the file inside a SQLAlchemy transaction and printing applied views.
-4. **Verify (green)** — run bare `pytest` and confirm all tests pass (including untouched Phase 0–2 tests).
+## Unit 1: Dashboard module and local verification (TDD)
+1. **Test first (red): create `tests/test_dashboard.py`** — test:
+   - `normalise_database_url(url)` converts `postgres://` and `postgresql://` prefixes to `postgresql+psycopg2://` while leaving `postgresql+psycopg2://` unchanged
+   - `compute_kpis(top_skills_df, company_df)` returns exact `(total_postings, distinct_companies, top_skill, sql_share_pct)` and handles empty DataFrames cleanly (`0`, `0`, `"N/A"`, `0.0`)
+   - `filter_city_skills(df, selected_cities, min_postings)` handles empty city selection (= all cities), multi-city filtering, minimum postings threshold, and empty results
+   - `filter_companies(df, min_postings)` filters by `min_postings` and handles empty results
+   - SQL query constants in `src/app/dashboard.py` reference only the four views (`v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, `v_company_hiring`) and never `raw_jobs` or `job_skills`
+   Run bare `pytest` and quote the failing output (`ModuleNotFoundError`).
+2. **Create `src/app/__init__.py` and `src/app/dashboard.py`** — implement:
+   - `normalise_database_url()` and `get_database_url()` (checks `st.secrets["DATABASE_URL"]` safely first, falls back to `src.config.DATABASE_URL`)
+   - `@st.cache_data(ttl=3600)` loader functions querying strictly the four views
+   - pure helper functions `compute_kpis()`, `filter_city_skills()`, `filter_companies()`
+   - sidebar `city` multi-select (default empty = all cities) and `minimum postings` slider (`1` to `max(10, max_postings_seen)`, default `1`)
+   - KPI row (`Total postings`, `Distinct companies`, `Top skill`, `SQL share`)
+   - three Altair charts (each with title + one-line "so what" caption): top 15 skills, weekly postings trend, top skills for selected cities
+   - company hiring table (`v_company_hiring`)
+   - clear `st.info(...)` messages whenever any filter matches no rows
+3. **Verify (green)** — run bare `pytest` (including untouched Phase 0–3 tests) and verify `streamlit run src/app/dashboard.py --server.address 127.0.0.1 --server.port 8501` serves `HTTP 200` with no errors (and check empty-filter execution via Streamlit `AppTest` or smoke test).
 
-## Unit 2: Live Postgres execution and verification
-5. **Apply views twice** — run `python scripts/run_views.py` twice and quote both real outputs.
-6. **Verify view counts and sample rows** — run `SELECT COUNT(*)` for all six views plus sample rows from `v_top_skills`, `v_salary_by_category`, and `v_company_hiring` to sanity-check real numbers (`share_pct`, medians, `top_skill` tie-breaking).
-7. **Run data checks** — run `python scripts/check_data.py`, confirming exit code `0` and `PASS` for every check. Also test `psql -f sql/checks.sql` once so we know the SQL file runs directly in `psql` too.
+## Unit 2: Streamlit Community Cloud deployment and `README.md`
+4. **Deploy on Streamlit Community Cloud** — guide the student through deploying `src/app/dashboard.py` from `https://github.com/Psj1234/job-market-intelligence.git` with their existing cloud Postgres `DATABASE_URL` set in Streamlit Secrets (never committing `.env`, `.env.local`, or `secrets.toml`).
+5. **Verify public URL & update `README.md`** — once the student provides the live URL, verify it responds without login, add the **"Live Dashboard"** section to `README.md`, and update `"Adzuna"` → `"JSearch"`. Record all real outputs in `guide-docs/build/test-report.md`.
 
 ## Tests to write and run
-- `tests/test_views_and_checks.py` (TDD: red before `scripts/check_data.py` and `sql/002_views.sql`, green after).
-- Existing `tests/test_config.py`, `tests/test_jsearch.py`, and `tests/test_skills.py` (untouched), run via bare `pytest`.
-- Live Postgres checks: `run_views.py` twice, `SELECT COUNT(*)` + sample rows on all 6 views, and `check_data.py` exiting `0`.
+- `tests/test_dashboard.py` (TDD: red before `src/app/dashboard.py`, green after).
+- Existing Phase 0–3 tests (untouched), run via bare `pytest`.
+- Local server check at `http://127.0.0.1:8501` + empty-filter smoke test + live public URL check.
 
 ## What we will not do
-- Will not alter `raw_jobs`, `job_skills`, or `sql/001_schema.sql`.
-- Will not call RapidAPI or touch `.env` (0 API credits used).
-- Will not edit Phase 0–2 tests.
-- Will not build Streamlit dashboard, FastAPI endpoints, or automation scripts.
+- Will not open, print, search, or commit `.env`, `.env.local`, or `.streamlit/secrets.toml`.
+- Will not touch `raw_jobs`, `job_skills`, `sql/001_schema.sql`, `sql/002_views.sql`, or Phase 0–3 tests.
+- Will not modify untracked `schema.sql` or uncommitted `.gitignore`.
+- Will not build FastAPI endpoints (Phase 5) or automation scheduler (Phase 6).
 - Will not use `localhost` anywhere (only `127.0.0.1`).

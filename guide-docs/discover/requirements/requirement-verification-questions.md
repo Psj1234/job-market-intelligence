@@ -1,83 +1,83 @@
-# Requirement Verification Questions — Phase 3 (Analytics SQL & Data Checks)
+# Requirement Verification Questions — Phase 4 (Dashboard & Deployment)
 
-Please fill in the `[Answer]:` line under each question (for example: `A`, `B`, or your own answer under `Other`). These questions use the real `raw_jobs` counts we inspected during Start (`233` postings, `18` with salary, `205` with `posted_at` across `28` distinct weeks, `4` categories). Nothing will be written until you answer and approve the plans.
+Please fill in the `[Answer]:` line under each question (for example: `A`, `B`, or your own answer under `Other`). Streamlit Community Cloud cannot reach local Docker Postgres (`127.0.0.1:5432`), so Q1–Q2 cover how the public dashboard connects to Postgres (for example, your Neon setup). Nothing will be written until you answer and approve the plans.
 
 ---
 
 ## Questions
 
-### Q1. What denominator should `share_pct` use in `v_top_skills(skill, postings, share_pct)`?
-For example, `sql` appears in `116` postings, `233` total postings exist in `raw_jobs`, `184` postings have at least one matched skill, and `811` total `(job_id, skill)` rows exist.
+### Q1. How should the public Streamlit dashboard get its cloud Postgres database?
+A local Docker database only lives on your computer. For a public URL to open without login, Streamlit Community Cloud needs a cloud Postgres database such as **Neon**.
 
-- **A. (Recommended)** Share of **all** postings in `raw_jobs` (`116 / 233 = 49.8%`), rounded to 1 decimal place. *Why:* It answers "what percent of job postings ask for this skill?" clearly and honestly.
-- **B.** Share of postings that matched at least one skill (`116 / 184 = 63.0%`).
-- **C.** Share of total `job_skills` rows (`116 / 811 = 14.3%`, so all rows sum to 100%).
-- **D.** Share of all postings in `raw_jobs`, rounded to 2 decimal places.
+- **A. (Recommended)** Mirror our existing Phase 0–3 schema, `raw_jobs` (`233` rows), `job_skills` (`811` rows), and all 6 views into a **Neon** project (0 extra RapidAPI credits spent!), and put its connection URL in Streamlit Community Cloud Secrets. *Why:* The live dashboard shows the exact same verified dataset without spending more API credits.
+- **B.** Create/use a fresh Neon database and re-run `setup_db.py`, `run_ingest.py`, `run_skills.py`, and `run_views.py` against it (uses ~20 RapidAPI credits).
+- **C.** You already have a populated cloud Postgres database — you will add its `DATABASE_URL` in Streamlit Secrets during deployment.
+- **D.** Build and verify the dashboard locally first; you will connect Neon and deploy to Streamlit Community Cloud manually from my instructions.
+- **Other (please describe):**
+
+[Answer]: C
+
+---
+
+### Q2. How should `src/app/dashboard.py` read `DATABASE_URL` both locally and on Streamlit Cloud?
+Streamlit Community Cloud stores secrets in `st.secrets["DATABASE_URL"]` rather than a `.env` file, and SQLAlchemy + `psycopg2` expects the URL prefix `postgresql+psycopg2://` (Neon URLs often start with `postgresql://` or `postgres://`).
+
+- **A. (Recommended)** Read `st.secrets["DATABASE_URL"]` first (safely falling back if no `secrets.toml` exists), otherwise use `src.config.DATABASE_URL`, and automatically rewrite a `postgres://` or `postgresql://` prefix to `postgresql+psycopg2://`. *Why:* The exact same code runs locally on `127.0.0.1:5432` and publicly on Neon without touching `.env` or `src/config.py`.
+- **B.** Read only `os.getenv("DATABASE_URL")` (depends on environment variable injection).
+- **C.** Update `src/config.py` to import `streamlit` (not recommended — couples CLI scripts to Streamlit).
+- **D.** Read strictly from `st.secrets["DATABASE_URL"]` (breaks local runs without `.streamlit/secrets.toml`).
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-### Q2. How should `v_top_skills_by_city(city, skill, postings)` handle `India` (42 rows) and `Anywhere` (7 rows)?
-Because JSearch puts `job_location` into `location` when `job_city` is missing, values include actual cities (`Bengaluru`, `Hyderabad`, `Gurugram`) plus broader values (`India`, `Anywhere`).
+### Q3. What should the sidebar `minimum postings` slider filter?
+In our real data right now, `v_company_hiring.postings` ranges from `1` to `4`, while `v_top_skills_by_city.postings` has higher counts (e.g., `Bengaluru` + `sql`).
 
-- **A. (Recommended)** Use `raw_jobs.location` directly as `city` (excluding only `NULL` or blank strings). *Why:* Keeps every job in the view without silently hiding remote or country-wide postings; the dashboard in Phase 4 can filter or highlight them.
-- **B.** Exclude `'India'` and `'Anywhere'` so only specific city names appear.
-- **C.** Relabel `'India'` and `'Anywhere'` as `'Unspecified / Remote'`.
-- **D.** Keep only the top 10 locations by posting count.
+- **A. (Recommended)** Apply `minimum postings` to **both** the city-skills chart (`v_top_skills_by_city`) and the company hiring table (`v_company_hiring`), with slider range `1` to `max(10, max_postings_seen)` (default `1`). *Why:* Both filtered widgets react together, and sliding higher than the max value makes it easy to confirm the empty-filter message works with no crash.
+- **B.** Apply `minimum postings` only to the company hiring table (`v_company_hiring`), slider range `1` to `max_company_postings` (`1–4`).
+- **C.** Apply `minimum postings` to every chart including `v_top_skills` and `v_postings_weekly`.
+- **D.** Apply to both city-skills and company table, with range strictly `1` to `max_postings_seen` (default `1`).
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-### Q3. How should `v_postings_weekly` and `v_skill_trend_weekly` handle the 28 postings with `NULL` `posted_at`?
-A **week bucket** uses PostgreSQL's `date_trunc('week', posted_at)::date` (Monday start date of that week). Real `posted_at` dates span `2012-07-27` to `2026-12-25` across `28` distinct weeks.
+### Q4. What should be selected by default in the sidebar `city` multi-select filter?
+`v_top_skills_by_city` has many city values (`India`, `Bengaluru`, `Hyderabad`, `Gurugram`, `Chennai`, `Pune`, `Noida`, `Anywhere`, `Mumbai`, etc.).
 
-- **A. (Recommended)** Include only rows `WHERE posted_at IS NOT NULL`, grouped by `date_trunc('week', posted_at)::date AS week` and ordered ascending. *Why:* Keeps every `week` bucket a real date with no `NULL` bucket, so trend charts and ordering checks stay clean.
-- **B.** Fall back to `COALESCE(posted_at, fetched_at)` when `posted_at` is `NULL` (risks putting old jobs into today's week).
-- **C.** Keep `NULL` as its own bucket row in the weekly views.
-- **D.** Keep only the most recent 12 weeks (excluding older postings).
+- **A. (Recommended)** Default to **no cities selected** (empty selection = show all cities, with a short help hint: `"Leave empty to include all cities."`). *Why:* Keeps the sidebar clean while still supporting multi-select filtering for any combination of cities.
+- **B.** Pre-select the top 5 locations by posting count.
+- **C.** Pre-select every city in the dataset.
+- **D.** Single-select dropdown with `"All cities"` (differs from the prompt's multi-select requirement).
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-### Q4. How should `v_salary_by_category` treat postings that state a salary?
-Currently `18` postings in `raw_jobs` have both `salary_min` and `salary_max`. PostgreSQL's `PERCENTILE_CONT(0.5)` calculates the exact median (middle value), ignoring `NULL`s automatically.
+### Q5. Which charting library should the dashboard use?
+`altair` is already installed automatically as a dependency of `streamlit`, so no extra package is needed.
 
-- **A. (Recommended)** Filter `WHERE salary_min IS NOT NULL OR salary_max IS NOT NULL`, compute `PERCENTILE_CONT(0.5)` for `median_salary_min` and `median_salary_max` (cast to `NUMERIC` rounded to 2 decimals), and count `COUNT(*)::bigint AS n_postings`. *Why:* Matches "only postings that state a salary" while remaining safe if future postings provide only min or only max.
-- **B.** Require both `salary_min IS NOT NULL AND salary_max IS NOT NULL`.
-- **C.** Same as A, without rounding the median values.
-- **D.** Same as A, plus exclude non-positive salaries (`> 0`).
+- **A. (Recommended)** Use **Altair** (`st.altair_chart(..., use_container_width=True)`) for the two sorted horizontal bar charts and the weekly line chart. *Why:* Keeps bar charts sorted from highest to lowest (instead of alphabetical), gives clean titles and hover tooltips, and adds zero extra dependencies to `requirements.txt`.
+- **B.** Use Streamlit's built-in `st.bar_chart` and `st.line_chart`.
+- **C.** Add `plotly` to `requirements.txt` for interactive charts.
+- **D.** Add `matplotlib` to `requirements.txt` for static charts.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-### Q5. How should `v_company_hiring(company, postings, top_skill)` handle companies with 0 matched skills or tied top skills?
-A company with 3 postings might mention `sql` and `python` equally often (2 postings each), or have 0 matched skills among our 24 regexes.
+### Q6. What should we update in `README.md` alongside adding the live dashboard URL?
+`README.md` currently still says "Adzuna API" from Phase 0.
 
-- **A. (Recommended)** Include all non-null companies (using `LEFT JOIN` so companies with 0 matched skills show `top_skill = NULL`), and break ties alphabetically by `skill ASC`. *Why:* Every company's real hiring volume is preserved, and tie-breaking is deterministic (same answer every query).
-- **B.** Include only companies that have at least one matched skill (`INNER JOIN`).
-- **C.** Break ties by each skill's overall global popularity across all postings.
-- **D.** Join tied top skills together into a comma-separated string.
-- **Other (please describe):**
-
-[Answer]: A
-
----
-
-### Q6. How should `sql/checks.sql` be structured so both `psql` and `scripts/check_data.py` can use it cleanly?
-Each check counts **violations** (so `0` violations = `PASS`, `> 0` violations = `FAIL`).
-
-- **A. (Recommended)** Write one named `SELECT` query per check in `sql/checks.sql`, tagged with `-- check: <name>`, returning a single integer violation count (`no_null_skill`, `no_orphan_job_skills`, `no_negative_counts`, `weekly_buckets_in_order`). *Why:* `sql/checks.sql` stays readable and directly runnable in `psql`, while `scripts/check_data.py` executes every check from that single file, prints `PASS`/`FAIL`, and exits non-zero if any fails.
-- **B.** Write one combined `UNION ALL` query returning `(check_name, violations)` rows.
-- **C.** Keep the check queries inside `scripts/check_data.py` and keep `sql/checks.sql` as a manual copy.
-- **D.** Same as A, plus add a 5th check `all_views_non_empty` confirming every view has `>= 1` row.
+- **A. (Recommended)** Add a **"Live Dashboard"** section with the public Streamlit URL and update the one-line description / quickstart note from "Adzuna" to "JSearch" (keeping it short — full README is Phase 6). *Why:* Avoids confusing visitors reading your public repo while staying brief.
+- **B.** Only add the live Streamlit URL line; leave the Adzuna wording untouched until Phase 6.
+- **C.** Add the live URL plus a short "Deploy on Streamlit Cloud" checklist.
+- **D.** Leave `README.md` unchanged until Phase 6 (would miss the prompt requirement).
 - **Other (please describe):**
 
 [Answer]: A
@@ -86,10 +86,11 @@ Each check counts **violations** (so `0` violations = `PASS`, `> 0` violations =
 
 ## Assumptions I Am Making (Please correct any that are wrong)
 
-1. **Phase 2 notes archived:** Phase 2's `guide-docs/` has been moved untouched into `guide-history/phase-2/`, and Phase 3 uses a fresh `guide-docs/`.
-2. **Read-only tables:** Views read strictly from `raw_jobs` and `job_skills`; those two tables and `sql/001_schema.sql` are **not** modified.
-3. **Safe re-runs:** Every view uses `CREATE OR REPLACE VIEW`, so `scripts/run_views.py` can be run twice safely (note: column names and order match the prompt exactly).
-4. **No API calls & no `.env` edits:** Phase 3 runs 100% locally against Postgres on `127.0.0.1:5432` (0 RapidAPI credits used).
-5. **TDD workflow:** Because this phase creates SQL views and check scripts, our TDD red step writes `tests/test_views_and_checks.py` (testing the SQL check runner logic, view existence/columns, and real-or-expected failure before `sql/002_views.sql` / `scripts/run_views.py` / `scripts/check_data.py` exist) AND runs `python scripts/check_data.py` before the views exist if applicable, quoting real red output before green!
-6. **Existing tests preserved:** `tests/test_config.py`, `tests/test_jsearch.py`, and `tests/test_skills.py` stay untouched and passing (run with bare `pytest`).
-7. **Strict Phase 3 scope:** No Streamlit dashboard, FastAPI endpoints, or automation scripts are added in this phase.
+1. **Phase 3 notes archived:** Phase 3's `guide-docs/` has been moved untouched to `guide-history/phase-3/`, and Phase 4 uses a fresh `guide-docs/`.
+2. **Views only:** `src/app/dashboard.py` queries strictly from `v_top_skills`, `v_postings_weekly`, `v_top_skills_by_city`, and `v_company_hiring` — never from `raw_jobs` or `job_skills`.
+3. **KPI math from views:** Total postings (`SUM(postings)`) and distinct companies (`COUNT(*)`) come from `v_company_hiring`; top skill and SQL share (`share_pct` where `skill = 'sql'`) come from `v_top_skills`.
+4. **Query caching:** Every view loader is decorated with `@st.cache_data(ttl=3600)`.
+5. **Titles, captions & empty states:** Every chart has a clear title and a one-line "so what" caption; empty filter results show `st.info(...)` instead of raising an exception.
+6. **Testable helpers:** Pure helper functions (URL normalisation, KPI calculation, dataframe filtering) live in `src/app/dashboard.py` (or a small helper module if cleaner — keeping everything inside `src/app/dashboard.py` matches the prompt task) and are unit-tested via TDD in `tests/test_dashboard.py`.
+7. **Secrets & git hygiene:** Never open, print, search, or commit `.env`, `.env.local`, or `.streamlit/secrets.toml`. Untracked `schema.sql` and `.gitignore` will be left untouched unless you ask.
+8. **Strict Phase 4 scope:** No FastAPI search API (Phase 5) or automation scheduler (Phase 6) is added in this phase.

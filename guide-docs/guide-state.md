@@ -1,22 +1,22 @@
-# G.U.I.D.E. State — Phase 3 (Analytics SQL & Data Checks)
+# G.U.I.D.E. State — Phase 4 (Dashboard & Deployment)
 
-- **Current phase:** Phase 3 of 7 — Analytics SQL views and data checks
-- **Current stage:** 7. Finish (Deploy) — complete; files staged, key check passed, awaiting commit request and message
-- **Next stage:** Commit Phase 3 (only when student asks, with their message), then begin Phase 4 (Dashboard)
+- **Current phase:** Phase 4 of 7 — Streamlit dashboard and public deployment
+- **Current stage:** 6. Code and test run (Build) — Steps 1–4 complete; paused for remote DB data check + Step 5 (Streamlit Community Cloud deployment)
+- **Next stage:** Mirror data to cloud DB (if requested), deploy to Streamlit Community Cloud, verify public URL, update `README.md`, then Stage 7 (Finish)
 
 ## Stages completed
-- [x] 1. Start (2026-12-26T05:21:31Z) — Phase 2 notes archived to `guide-history/phase-2/`
-- [x] 2. Requirements (Discover) — approved (2026-12-26T05:44:04Z)
-- [x] 3. User stories — skipped (not requested for Phase 3)
-- [x] 4. Execution plan (Discover) — approved (2026-12-26T05:45:39Z)
-- [x] 5. Code generation plan (Build) — approved (2026-12-26T05:46:41Z)
-- [x] 6. Code and test run (Build) — Steps 1–9 complete (`run_views.py` twice, all 6 views non-empty, `check_data.py` exit `0`, `16 passed in 0.55s`)
-- [x] 7. Finish (Deploy) — audit retrospective and state updated; key check run on staged files (2026-12-26T05:51:44Z)
+- [x] 1. Start (2026-12-26T14:30:45Z) — Phase 3 notes archived to `guide-history/phase-3/`
+- [x] 2. Requirements (Discover) — approved (2026-12-26T14:59:56Z)
+- [x] 3. User stories — skipped (not requested for Phase 4)
+- [x] 4. Execution plan (Discover) — approved (2026-12-26T15:01:07Z)
+- [x] 5. Code generation plan (Build) — approved (2026-12-26T15:02:07Z)
+- [ ] 6. Code and test run (Build) — Steps 1–4 done (`21 passed in 5.39s`, `127.0.0.1:8501` HTTP `200`, empty filter `0` exceptions); Steps 5–6 awaiting cloud DB check + Streamlit Cloud deploy
+- [ ] 7. Finish (Deploy)
 
 ## Decisions recorded
-- Q1: A (`share_pct` over all `raw_jobs` postings, rounded to 1 decimal place)
-- Q2: A (`raw_jobs.location` directly as `city`, excluding `NULL`/blank)
-- Q3: A (`WHERE posted_at IS NOT NULL`, `date_trunc('week', posted_at)::date`, ordered ascending)
-- Q4: A (`WHERE salary_min IS NOT NULL OR salary_max IS NOT NULL`, `PERCENTILE_CONT(0.5)` rounded to 2 decimals)
-- Q5: A (all non-null companies with `LEFT JOIN`; ties broken alphabetically by `skill ASC`)
-- Q6: A (four named `SELECT` queries tagged `-- check: <name>` in `sql/checks.sql`, each returning violation count)
+- Q1: C (student already has a populated cloud Postgres DB; will add `DATABASE_URL` in Streamlit Cloud Secrets)
+- Q2: A (`st.secrets["DATABASE_URL"]` first with safe fallback to `src.config.DATABASE_URL`; rewrite `postgres://` / `postgresql://` → `postgresql+psycopg2://`)
+- Q3: A (`minimum postings` slider applies to both `v_top_skills_by_city` and `v_company_hiring`, range `1` to `max(10, max_postings_seen)`)
+- Q4: A (`city` multi-select defaults to empty = all cities)
+- Q5: A (Altair charts via `st.altair_chart`, no extra dependencies)
+- Q6: A (add "Live Dashboard" section with URL in `README.md` and update "Adzuna" → "JSearch")
