@@ -1,4 +1,4 @@
-# Test Report — Phase 5 (FastAPI Search API — In Progress)
+# Test Report — Phase 5 (FastAPI Search API)
 
 All outputs below are copied verbatim from commands executed during Stage 6 (Code and test run).
 
@@ -51,6 +51,7 @@ tests/test_api.py::test_search_returns_422_for_missing_or_empty_q PASSED [ 14%]
 tests/test_api.py::test_search_returns_422_for_invalid_limit PASSED      [ 17%]
 tests/test_api.py::test_skills_with_and_without_city PASSED              [ 21%]
 tests/test_api.py::test_stats_returns_market_summary PASSED              [ 25%]
+tests/test_config.py::test_database_url_is_non_empty_string PASSED       [ 28%]
 ...
 tests/test_views_and_checks.py::test_checks_sql_contains_all_four_checks PASSED [100%]
 
@@ -75,6 +76,23 @@ SEARCH_NO_Q_HTTP=422
 {"total_postings":233,"distinct_companies":215,"earliest_posted_at":"2012-07-27T06:03:35Z","latest_posted_at":"2026-12-25T08:00:00Z","last_ingest_at":"2026-12-25T19:17:27.024519Z"}
 ```
 
-## 4. Public Render deployment (pending)
+## 4. Public Render deployment verification
 
-Waiting for student to deploy on Render and share the live public URL.
+URL: `https://job-market-intelligence-zqzz.onrender.com`
+
+```text
+---DOCS---
+DOCS_HTTP=200
+---STATS---
+{"total_postings":233,"distinct_companies":215,"earliest_posted_at":"2012-07-27T06:03:35Z","latest_posted_at":"2026-12-25T08:00:00Z","last_ingest_at":"2026-12-25T19:17:27.024519Z"}
+STATS_HTTP=200
+---SEARCH MISSING Q (422)---
+{"detail":[{"type":"missing","loc":["query","q"],"msg":"Field required","input":null}]}
+SEARCH_NO_Q_HTTP=422
+---SEARCH POWER BI (LIMIT 2)---
+[{"job_id":1,"title":"Data Analyst - Data Management, Data Cleaning, Data Visualization","company":"visionary outsourcing services","city":"Gurugram","url":"https://www.shine.com/jobs/data-analyst-data-management-data-cleaning-data-visualization/visionary-outsourcing-services/20445175","posted_at":"2026-12-24T21:00:00Z","skills":["data visualisation","excel","power bi","python","sql","tableau"]},{"job_id":168,"title":"Analytics Engineer II | Bangalore, IN","company":"Swiss Re","city":"Bengaluru","url":"https://www.efinancialcareers.com/jobs-India-Bangalore-Analytics_Engineer_II.id25113654","posted_at":"2026-12-24T00:00:00Z","skills":["azure","etl","git","power bi","python","sql"]}]
+SEARCH_HTTP=200
+---SKILLS BENGALURU (TOP)---
+[{"skill":"sql","postings":15},{"skill":"python","postings":14},{"skill":"statistics","postings":8},{"skill":"etl","postings":7},{"skill":"machine learning","postings":7},{"skill":"power bi","postings":7},{"skill":"excel","postings":5},{"skill":"git","postings":5},{"skill":"spark","postings":5},{"skill":"tableau","postings":5},{"skill":"azure","postings":4},{"skill":"pandas","postings":4},{"skill":"aws","postings":3},{"skill":"docker","postings":3},{"skill":"airflow","postings":2},{"skill":"data visualisation","postings":2},{"skill":"dbt","postings":2},{"skill":"deep learning","postings":2},{"skill":"gcp","postings":2},{"skill":"nlp","postings":2},{"skill":"numpy","postings":2},{"skill":"r","postings":2},{"skill":"scikit-learn","postings":2}]
+SKILLS_HTTP=200
+```

@@ -68,3 +68,17 @@ Follow the classroom G.U.I.D.E. workflow in `.agents/rules/guide-workflow.md`. B
 **Student said:** "approved"
 **Done:** Recorded approval of `code-generation-plan.md`. Added `httpx` to `requirements.txt`, installing it into `.venv`, and created `tests/test_api.py` for the TDD red run.
 **Decision:** All three planning docs approved; executing Stage 6 (Code and test run).
+
+## Build — Live Render URL verified and README updated, 2026-12-26T19:16:15Z
+**Student said:** "https://job-market-intelligence-zqzz.onrender.com"
+**Done:** Verified live Render endpoints (`/docs` HTTP `200`, `/stats` HTTP `200`, `/search` missing `q` HTTP `422`, `/search?q=power%20bi&limit=2` HTTP `200`, `/skills?city=Bengaluru` HTTP `200`). Updated `README.md` with Live Search API link and local `uvicorn` quickstart, ticked Steps 6–7 in `code-generation-plan.md`, and finalized `guide-docs/build/test-report.md` and `guide-docs/guide-state.md`.
+**Decision:** Waiting for student to run the Phase 5 done checks by hand and approve moving to Stage 7 (Finish).
+
+## Finish, 2026-12-26T19:19:39Z
+**Student said:** "checked and approved — commit message: phase 5: FastAPI search service deployed on Render"
+**Done:** Student checked and approved Phase 5 (including live Render URL `https://job-market-intelligence-zqzz.onrender.com`). Updated `guide-docs/guide-state.md`, staged Phase 5 files (plus `guide-history/phase-4/` archive), verified zero secret matches on staged files, and committed with the student's exact message.
+**Decision:** Phase 5 complete and committed.
+
+**Retrospective:**
+- *What went well:* Checking `httpx` during Start caught the missing `TestClient` dependency before Build, and live probes confirmed every endpoint (`/docs`, `/search`, `/skills`, `/stats`, and `422` validation) works identically locally and on Render.
+- *What to change in the next phase:* Always apply FastAPI dependency overrides on validation/error tests too (since `Depends(get_db)` executes before `422` responses), so unit tests can never accidentally hit a real DB or print a connection traceback.

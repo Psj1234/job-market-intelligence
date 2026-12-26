@@ -1,8 +1,8 @@
 # G.U.I.D.E. State — Phase 5 (FastAPI Search API)
 
 - **Current phase:** Phase 5 of 7 — FastAPI search API and public deployment
-- **Current stage:** 6. Code and test run (Build) — Steps 1–5 complete; paused for Step 6 (Render deployment)
-- **Next stage:** Verify live Render URL, update `README.md`, finalize `test-report.md`, then Stage 7 (Finish)
+- **Current stage:** 7. Finish (Deploy) — complete; committing with student's message `phase 5: FastAPI search service deployed on Render`
+- **Next stage:** Begin Phase 6 (Automation and documentation)
 
 ## Stages completed
 - [x] 1. Start (2026-12-26T18:18:04Z) — Phase 4 notes archived to `guide-history/phase-4/`
@@ -10,8 +10,8 @@
 - [x] 3. User stories — skipped (not requested for Phase 5)
 - [x] 4. Execution plan (Discover) — approved (2026-12-26T18:56:53Z)
 - [x] 5. Code generation plan (Build) — approved (2026-12-26T18:57:53Z)
-- [ ] 6. Code and test run (Build) — Steps 1–5 done (`28 passed in 5.92s`, `/docs` HTTP `200`, `curl` checks pass); awaiting Render URL (Steps 6–7)
-- [ ] 7. Finish (Deploy)
+- [x] 6. Code and test run (Build) — Steps 1–7 complete (`28 passed in 5.92s`, local & Render `/docs`, `/stats`, `/search`, `/skills` verified, `README.md` updated)
+- [x] 7. Finish (Deploy) — audit retrospective and state updated; ready for key check and commit (2026-12-26T19:19:39Z)
 
 ## Decisions recorded
 - Q1: A (deploy on Render Python Web Service)

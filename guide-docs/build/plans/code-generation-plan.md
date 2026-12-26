@@ -21,8 +21,8 @@ Each step will be checked off as it runs in Stage 6 (Code and test run). New tes
 - [x] **Step 5:** Start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` in one command, probe `/docs` (`HTTP 200`), `curl.exe "http://127.0.0.1:8000/search?q=power%20bi"`, `curl.exe "http://127.0.0.1:8000/skills?city=Bengaluru"`, and `curl.exe "http://127.0.0.1:8000/stats"`, then stop the server cleanly.
 
 ## Unit 2: Render deployment and `README.md` update
-- [ ] **Step 6:** Provide exact Render Web Service deployment settings (`Psj1234/job-market-intelligence`, branch `main`, build `pip install -r requirements.txt`, start `uvicorn src.api.main:app --host 0.0.0.0 --port $PORT`, env var `DATABASE_URL`) and pause for the student to deploy and share the public URL.
-- [ ] **Step 7:** Verify the live Render URL (`/docs`, `/stats`, `/search?q=power%20bi`), add the **"Live Search API"** section to `README.md`, and write `guide-docs/build/test-report.md` quoting every real output (red, then green, local `curl` outputs, and live Render URL probe).
+- [x] **Step 6:** Student deployed `src/api/main.py` on Render at `https://job-market-intelligence-zqzz.onrender.com`.
+- [x] **Step 7:** Verified the live Render URL (`/docs` HTTP `200`, `/stats` HTTP `200`, `/search` without `q` HTTP `422`, `/search?q=power%20bi&limit=2` HTTP `200`, `/skills?city=Bengaluru` HTTP `200`), added the live API URL to `README.md`, and finalized `guide-docs/build/test-report.md`.
 
 ## Success criteria mapped to steps
 1. `uvicorn src.api.main:app --reload` serves `/docs`, and it loads → **Step 5**

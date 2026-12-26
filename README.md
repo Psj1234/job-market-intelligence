@@ -2,9 +2,10 @@
 
 Collects data-role job postings in India from the JSearch API (RapidAPI), stores them in Postgres, extracts required skills, and serves a dashboard and search API.
 
-## Live Dashboard
+## Live Links
 
-Public dashboard (no login required): https://jobmarketintelligence.streamlit.app/
+- **Dashboard (no login required):** https://jobmarketintelligence.streamlit.app/
+- **Search API:** https://job-market-intelligence-zqzz.onrender.com (interactive docs: https://job-market-intelligence-zqzz.onrender.com/docs)
 
 ## Quickstart
 
@@ -25,6 +26,9 @@ python scripts/run_views.py
 # 4. Run the dashboard locally
 streamlit run src/app/dashboard.py --server.address 127.0.0.1
 
-# 5. Run the tests
+# 5. Run the search API locally
+uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8000
+
+# 6. Run the tests
 pytest
 ```
