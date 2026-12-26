@@ -1,31 +1,28 @@
-# Code Generation Plan — Phase 2 (Skill Enrichment)
+# Code Generation Plan — Phase 3 (Analytics SQL & Data Checks)
 
 Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
 
-## Unit 1: Skill regex extractor (TDD)
-- [x] **Step 1 (TDD — Red):** Create `tests/test_skills.py` testing:
-  - exact 24 canonical skill names matching the prompt list
-  - extracting multiple skills from `title` and `description` with no duplicates
-  - US/UK spelling and hyphen variants (`data visualization` → `data visualisation`, `scikit learn` → `scikit-learn`, `power-bi` → `power bi`, `a/b-testing` → `a/b testing`, `machine-learning` → `machine learning`, `deep-learning` → `deep learning`)
-  - word-boundary false-positive checks (`git` vs `"digital"`, `aws` vs `"laws"`, `r` vs lowercase `"r"`, `"HR"`, `"R&D"`, while `"R, SQL"` and `"R/Python"` match)
-  - `None` handling for `title` and `description`
-  - `title_only` skill detection (`extract_job_skills`)
+## Unit 1: Tests, data checks, and analytics views (TDD)
+- [x] **Step 1 (TDD — Red):** Create `tests/test_views_and_checks.py` testing:
+  - `parse_checks(sql_text)` in `scripts/check_data.py` extracts `-- check: <name>` blocks cleanly
+  - `run_checks()` returns `0` and prints `PASS` when every check returns `0` violations
+  - `run_checks()` returns `1` (non-zero) and prints `FAIL` when any check returns `> 0` violations
+  - `sql/002_views.sql` defines all six required views with `CREATE OR REPLACE VIEW` and exact column names (`v_top_skills`, `v_top_skills_by_city`, `v_skill_trend_weekly`, `v_postings_weekly`, `v_salary_by_category`, `v_company_hiring`)
   Run `.\.venv\Scripts\pytest.exe` and record the real failing output.
-- [x] **Step 2 (TDD — Green):** Create `src/transform/__init__.py` and `src/transform/skills.py` with `SKILL_PATTERNS` (24 compiled regexes), `extract_skills(text) -> set[str]`, and `extract_job_skills(title, description) -> tuple[set[str], set[str]]`.
-- [x] **Step 3:** Run `.\.venv\Scripts\pytest.exe -v` and verify all tests pass (including untouched `tests/test_config.py` and `tests/test_jsearch.py`).
+- [x] **Step 2:** Create `sql/checks.sql` with four named `SELECT` violation-count checks (`-- check: no_null_skill`, `-- check: no_orphan_job_skills`, `-- check: no_negative_counts`, `-- check: weekly_buckets_in_order`).
+- [x] **Step 3:** Create `scripts/check_data.py` to parse `sql/checks.sql`, execute each check via SQLAlchemy using `src.config.DATABASE_URL`, print `PASS`/`FAIL` with violation counts, and exit non-zero if any check fails.
+- [x] **Step 4:** Create `sql/002_views.sql` defining all six views with `CREATE OR REPLACE VIEW` reading strictly from `raw_jobs` and `job_skills` (matching decisions Q1–Q5).
+- [x] **Step 5:** Create `scripts/run_views.py` to apply `sql/002_views.sql` inside a SQLAlchemy transaction using `src.config.DATABASE_URL` and print the applied views.
+- [x] **Step 6 (TDD — Green):** Run `.\.venv\Scripts\pytest.exe -v` and confirm all tests pass (including untouched Phase 0–2 tests).
 
-## Unit 2: Database loader, coverage report, and SQL verification
-- [x] **Step 4:** Create `src/transform/run_skills.py` to:
-  - read `id, title, description` from `raw_jobs` using `src.config.DATABASE_URL`
-  - call `extract_job_skills(title, description)` per job
-  - insert `(job_id, skill)` pairs into `job_skills` inside a single SQLAlchemy transaction with `ON CONFLICT (job_id, skill) DO NOTHING RETURNING job_id`
-  - print total jobs scanned, total skill pairs extracted, newly inserted rows count, share of jobs with ≥ 1 skill, and share of skill pairs found only in `title`.
-- [x] **Step 5:** Ensure Postgres is healthy (`docker compose up -d --wait db`), run `.\.venv\Scripts\python.exe -m src.transform.run_skills` **twice** (Run 1 populates `job_skills`; Run 2 reports `0` newly inserted). Record both real outputs.
-- [x] **Step 6:** Run `SELECT skill, COUNT(*) FROM job_skills GROUP BY 1 ORDER BY 2 DESC LIMIT 10;` and a quick spot-check on real `r` / `git` / `data visualisation` matches to verify no obvious false positives.
-- [x] **Step 7:** Run final bare `.\.venv\Scripts\pytest.exe -v`, confirm `tests/test_config.py` and `tests/test_jsearch.py` are untouched, and write `guide-docs/build/test-report.md` quoting every real output (red, then green, plus live runs and SQL outputs).
+## Unit 2: Live Postgres execution and verification
+- [x] **Step 7:** Ensure Postgres is healthy (`docker compose up -d --wait db`), run `.\.venv\Scripts\python.exe scripts/run_views.py` **twice**. Record both real outputs.
+- [x] **Step 8:** Query `SELECT COUNT(*)` for all six views plus sample rows from `v_top_skills`, `v_salary_by_category`, and `v_company_hiring`, and verify exact column names in Postgres (`information_schema.columns`).
+- [x] **Step 9:** Run `.\.venv\Scripts\python.exe scripts/check_data.py` (confirm exit code `0` and every check `PASS`), and write `guide-docs/build/test-report.md` quoting every real output (red, then green, plus live runs and SQL outputs).
 
 ## Success criteria mapped to steps
-1. `python -m src.transform.run_skills` prints skill rows inserted and coverage report → **Step 5**
-2. `SELECT skill, COUNT(*) FROM job_skills GROUP BY 1 ORDER BY 2 DESC LIMIT 10` returns sensible skills → **Step 6**
-3. `pytest` passes → **Step 3, Step 7**
-4. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 3, Step 7**
+1. `python scripts/run_views.py` succeeds, twice → **Step 7**
+2. Every view returns rows; show `SELECT COUNT(*)` for each → **Step 8**
+3. `python scripts/check_data.py` exits 0 and prints each check PASS → **Step 9**
+4. `pytest` passes → **Step 6, Step 9**
+5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 6, Step 9**

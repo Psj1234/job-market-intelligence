@@ -1,8 +1,8 @@
-# Test Report — Phase 2 (Skill Enrichment)
+# Test Report — Phase 3 (Analytics SQL & Data Checks)
 
 All outputs below are copied verbatim from commands executed during Stage 6 (Code and test run).
 
-## 1. TDD Red (`tests/test_skills.py` before `src/transform/skills.py`)
+## 1. TDD Red (`tests/test_views_and_checks.py` before `scripts/check_data.py`)
 
 Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 
@@ -11,26 +11,26 @@ Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collected 7 items / 1 error
+collected 11 items / 1 error
 
 =================================== ERRORS ====================================
-____________________ ERROR collecting tests/test_skills.py ____________________
-ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_skills.py'.
+_______________ ERROR collecting tests/test_views_and_checks.py _______________
+ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_views_and_checks.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 C:\Users\SWAMI\AppData\Local\Programs\Python\Python314\Lib\importlib\__init__.py:88: in import_module
     return _bootstrap._gcd_import(name[level:], package, level)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests\test_skills.py:1: in <module>
-    from src.transform import skills
-E   ModuleNotFoundError: No module named 'src.transform'
+tests\test_views_and_checks.py:4: in <module>
+    from scripts import check_data
+E   ImportError: cannot import name 'check_data' from 'scripts' (unknown location)
 =========================== short test summary info ===========================
-ERROR tests/test_skills.py
+ERROR tests/test_views_and_checks.py
 !!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
-============================== 1 error in 2.09s ===============================
+============================== 1 error in 1.68s ===============================
 ```
 
-## 2. TDD Green (`tests/test_skills.py` after `src/transform/skills.py`)
+## 2. TDD Green (after creating `sql/checks.sql`, `scripts/check_data.py`, `sql/002_views.sql`, `scripts/run_views.py`)
 
 Command: `.\.venv\Scripts\pytest.exe -v` (exit code `0`)
 
@@ -40,85 +40,120 @@ platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0 -- D:\vs\projects\jo
 cachedir: .pytest_cache
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collecting ... collected 11 items
+collecting ... collected 16 items
 
-tests/test_config.py::test_database_url_is_non_empty_string PASSED       [  9%]
-tests/test_jsearch.py::test_normalise_maps_all_fields PASSED             [ 18%]
-tests/test_jsearch.py::test_normalise_falls_back_to_job_location_when_city_missing PASSED [ 27%]
-tests/test_jsearch.py::test_fetch_page_raises_without_api_key PASSED     [ 36%]
-tests/test_jsearch.py::test_fetch_page_retries_once_on_429_and_succeeds PASSED [ 45%]
-tests/test_jsearch.py::test_fetch_page_raises_clear_error_after_5xx_without_leaking_key PASSED [ 54%]
-tests/test_jsearch.py::test_normalise_extracts_stable_id_from_rotating_jsearch_v2_job_id PASSED [ 63%]
-tests/test_skills.py::test_skill_patterns_match_exact_24_skills PASSED   [ 72%]
-tests/test_skills.py::test_extract_skills_handles_variants_and_case PASSED [ 81%]
-tests/test_skills.py::test_extract_skills_respects_word_boundaries_and_capital_r PASSED [ 90%]
-tests/test_skills.py::test_extract_job_skills_handles_none_and_tracks_title_only PASSED [100%]
+tests/test_config.py::test_database_url_is_non_empty_string PASSED       [  6%]
+tests/test_jsearch.py::test_normalise_maps_all_fields PASSED             [ 12%]
+tests/test_jsearch.py::test_normalise_falls_back_to_job_location_when_city_missing PASSED [ 18%]
+tests/test_jsearch.py::test_fetch_page_raises_without_api_key PASSED     [ 25%]
+tests/test_jsearch.py::test_fetch_page_retries_once_on_429_and_succeeds PASSED [ 31%]
+tests/test_jsearch.py::test_fetch_page_raises_clear_error_after_5xx_without_leaking_key PASSED [ 37%]
+tests/test_jsearch.py::test_normalise_extracts_stable_id_from_rotating_jsearch_v2_job_id PASSED [ 43%]
+tests/test_skills.py::test_skill_patterns_match_exact_24_skills PASSED   [ 50%]
+tests/test_skills.py::test_extract_skills_handles_variants_and_case PASSED [ 56%]
+tests/test_skills.py::test_extract_skills_respects_word_boundaries_and_capital_r PASSED [ 62%]
+tests/test_skills.py::test_extract_job_skills_handles_none_and_tracks_title_only PASSED [ 68%]
+tests/test_views_and_checks.py::test_parse_checks_extracts_named_queries PASSED [ 75%]
+tests/test_views_and_checks.py::test_run_checks_returns_zero_when_all_pass PASSED [ 81%]
+tests/test_views_and_checks.py::test_run_checks_returns_nonzero_when_any_fails PASSED [ 87%]
+tests/test_views_and_checks.py::test_views_sql_defines_all_six_views_idempotently PASSED [ 93%]
+tests/test_views_and_checks.py::test_checks_sql_contains_all_four_checks PASSED [100%]
 
-============================= 11 passed in 0.57s ==============================
+============================= 16 passed in 0.55s ==============================
 ```
 
-`git diff tests/test_config.py tests/test_jsearch.py` → *(empty — untouched).*
+`git diff tests/test_config.py tests/test_jsearch.py tests/test_skills.py` → *(empty — untouched).*
 
-## 3. Running `src.transform.run_skills` twice (idempotency & coverage)
+## 3. Running `scripts/run_views.py` twice (idempotency)
 
 ```text
----RUN 1---
-Jobs scanned: 233
-Skill pairs extracted: 811
-Skill rows newly inserted: 811
-Jobs with at least one skill: 184 / 233 (79.0%)
-Skills found only in title: 1 / 811 (0.1%)
----RUN 2---
-Jobs scanned: 233
-Skill pairs extracted: 811
-Skill rows newly inserted: 0
-Jobs with at least one skill: 184 / 233 (79.0%)
-Skills found only in title: 1 / 811 (0.1%)
+---RUN VIEWS 1---
+Views applied from 002_views.sql.
+Views in public schema: v_company_hiring, v_postings_weekly, v_salary_by_category, v_skill_trend_weekly, v_top_skills, v_top_skills_by_city
+---RUN VIEWS 2---
+Views applied from 002_views.sql.
+Views in public schema: v_company_hiring, v_postings_weekly, v_salary_by_category, v_skill_trend_weekly, v_top_skills, v_top_skills_by_city
 ```
 
-## 4. Top 10 skills query (`psql`)
+## 4. Row counts, sample rows & verified columns (`psql`)
 
 ```text
-      skill       | count 
-------------------+-------
- sql              |   116
- python           |   110
- machine learning |    65
- power bi         |    49
- statistics       |    48
- excel            |    46
- azure            |    45
- etl              |    38
- tableau          |    36
- aws              |    35
-(10 rows)
+      view_name       | count 
+----------------------+-------
+ v_top_skills         |    24
+ v_top_skills_by_city |   395
+ v_skill_trend_weekly |   212
+ v_postings_weekly    |    28
+ v_salary_by_category |     1
+ v_company_hiring     |   215
+(6 rows)
 
- total_job_skills 
-------------------
-              811
+      skill       | postings | share_pct 
+------------------+----------+-----------
+ sql              |      116 |      49.8
+ python           |      110 |      47.2
+ machine learning |       65 |      27.9
+ power bi         |       49 |      21.0
+ statistics       |       48 |      20.6
+(5 rows)
+
+ category  | median_salary_min | median_salary_max | n_postings 
+-----------+-------------------+-------------------+------------
+ Full–time |         700000.00 |        1500000.00 |         18
+(1 row)
+
+     company     | postings |    top_skill     
+-----------------+----------+------------------
+ EXL             |        4 | sql
+ Tiger Analytics |        4 | python
+ IBM             |        3 | sql
+ Amazon Music    |        2 | sql
+ Amgen           |        2 | machine learning
+(5 rows)
+
+      table_name      |                          columns                           
+----------------------+------------------------------------------------------------
+ v_company_hiring     | company, postings, top_skill
+ v_postings_weekly    | week, postings
+ v_salary_by_category | category, median_salary_min, median_salary_max, n_postings
+ v_skill_trend_weekly | week, skill, postings
+ v_top_skills         | skill, postings, share_pct
+ v_top_skills_by_city | city, skill, postings
+(6 rows)
+```
+
+## 5. Data checks (`scripts/check_data.py` and direct `psql`)
+
+Command: `.\.venv\Scripts\python.exe scripts/check_data.py`
+
+```text
+PASS no_null_skill (0 violations)
+PASS no_orphan_job_skills (0 violations)
+PASS no_negative_counts (0 violations)
+PASS weekly_buckets_in_order (0 violations)
+CHECK_DATA_EXIT=0
+```
+
+Direct `psql` check (`Get-Content sql/checks.sql -Raw | docker compose exec -T db psql -U postgres -d jobmarket`):
+
+```text
+ violations 
+------------
+          0
+(1 row)
+
+ violations 
+------------
+          0
+(1 row)
+
+ violations 
+------------
+          0
+(1 row)
+
+ violations 
+------------
+          0
 (1 row)
 ```
-
-## 5. Spot-check on real matched snippets (false-positive check)
-
-```text
-=== r (showing 5) ===
-  id=14: ... statistics. • Python or R for analysis is useful. ...
-  id=80: ...ise in scripting Python, R.  AI / DL Frameworks  Kn...
-  id=82: ... languages (e.g., Python/R, SQL, data visualization...
-  id=90: ...Proficiency in Python or R for data analysis and mo...
-  id=202: ...miliarity with Python or R for data analysis.  Expe...
-=== git (showing 5) ===
-  id=90: ...on control tools such as Git is an advantage.  Techni...
-  id=145: ...ls, governance, lineage, Git-based development, autom...
-  id=146: ...Hands-on experience with Git, code review, automated ...
-  id=236: ...onment and familiar with git/Bitbucket processes • Dr...
-  id=249: ...ntrol and CI/CD systems (Git). • Engineering for Scal...
-=== data visualisation (showing 5) ===
-  id=2: ...nagement, Data Cleaning, Data Visualization | Role Summary The Data ...
-  id=13: ...ing Power BI • Implement data visualization best practices (KPI card...
-  id=23: ...s in Excel, data mining, data visualization, and data creation/manag...
-  id=82: ...es (e.g., Python/R, SQL, data visualization tools such as Tableau/Po...
-  id=90: ...ulation. Experience with data visualization tools such as Tableau or...
-```
-All 24 skills matched real postings (ranging from `sql: 116` down to `a/b testing: 3`).
