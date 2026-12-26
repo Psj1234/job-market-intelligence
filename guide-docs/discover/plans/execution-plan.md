@@ -1,29 +1,30 @@
-# Execution Plan — Phase 1 (JSearch Ingestion)
+# Execution Plan — Phase 2 (Skill Enrichment)
 
-This plan splits Phase 1 into two small units of work, built test-first (TDD) and verified with real output (including bare `pytest`).
+This plan splits Phase 2 into two small units of work, built test-first (TDD) and verified with bare `pytest` plus real Postgres queries.
 
-## Unit 1: JSearch config and client module (TDD)
-1. **Update `.env.example` and `src/config.py`** — replace `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `ADZUNA_COUNTRY` with `RAPIDAPI_KEY` (default `None`) and `JSEARCH_COUNTRY` (default `"in"`), keeping `DATABASE_URL` unchanged. Do **not** touch `.env` or `tests/test_config.py`.
-2. **Test first (red): create `tests/test_jsearch.py`** — test `normalise()` with a small fake JSearch JSON payload (full field mapping, `source == "jsearch"`, and `job_city` missing → fallback to `job_location`), plus tests for `fetch_page()` (missing `RAPIDAPI_KEY` raises `ValueError` without HTTP call; HTTP 429 retries once after `RETRY_WAIT_SECONDS` and succeeds; repeated 5xx raises `RuntimeError` without leaking the key or headers). Run bare `pytest` and quote the failing output.
-3. **Create `src/ingest/__init__.py` and `src/ingest/jsearch.py`** — implement:
-   - `BASE_URL = "https://jsearch.p.rapidapi.com/search-v2"`
-   - `API_HOST = "jsearch.p.rapidapi.com"`
-   - `RETRY_WAIT_SECONDS = 2`
-   - `fetch_page(query, num_pages, date_posted="all")` using `requests.get(..., timeout=30)`, headers `X-RapidAPI-Key` and `X-RapidAPI-Host`, params `query`, `country`, `num_pages`, `date_posted`, single retry on HTTP 429 or 5xx, safe error messages without key or headers, returning `data.get("jobs", [])` (from `payload.get("data") or {}`).
-   - `normalise(job)` mapping all required fields to `raw_jobs` column names, with `job_city` falling back to `job_location` and `source="jsearch"`.
-4. **Verify (green)** — run bare `pytest` and `python -c "import src.config"`, quoting both passing outputs.
+## Unit 1: Skill regex extractor (TDD)
+1. **Test first (red): create `tests/test_skills.py`** — test:
+   - exact count of 24 canonical skill patterns matching the prompt list
+   - extracting multiple skills across `title` and `description` with no duplicates
+   - US/UK spelling and hyphen variants (`data visualization` → `data visualisation`, `scikit learn` → `scikit-learn`, `power-bi` → `power bi`, `a/b-testing` → `a/b testing`, `machine-learning` → `machine learning`, `deep-learning` → `deep learning`)
+   - strict word boundaries (`git` does not match `"digital"`, `aws` does not match `"laws"`, `r` does not match lowercase `"r"`, `"HR"`, or `"R&D"`, while `"R, SQL"` and `"R/Python"` do match)
+   - `None` `title` or `description` handled safely as empty string
+   - `title_only` skill detection returns only skills present in `title` and absent from `description`
+   Run bare `pytest` and quote the failing output (`ModuleNotFoundError`).
+2. **Create `src/transform/__init__.py` and `src/transform/skills.py`** — define `SKILL_PATTERNS` (compiled dict for all 24 canonical skills) plus `extract_skills(text) -> set[str]` and `extract_job_skills(title, description) -> tuple[set[str], set[str]]` returning `(all_skills, title_only_skills)`.
+3. **Verify (green)** — run bare `pytest` and confirm all tests pass (including untouched `test_config.py` and `test_jsearch.py`).
 
-## Unit 2: Ingestion runner, live runs, and duplicate check
-5. **Create `src/ingest/run_ingest.py`** — define `QUERIES = ["data analyst", "data scientist", "business analyst", "analytics engineer"]`, parse `--pages` (integer 1–20, default `5`), loop over queries calling `fetch_page(f"{keyword} jobs in India", num_pages=pages)`, skip rows missing/blank `job_id` (reporting skipped count), upsert into `raw_jobs` using SQLAlchemy inside a transaction with `ON CONFLICT (source, source_job_id) DO UPDATE SET ... fetched_at = NOW()`, print fetched/upserted counts per query, and print total estimated credits used.
-6. **Verify live ingestion** — run `python -m src.ingest.run_ingest --pages 5` (first run), query `SELECT COUNT(*) FROM raw_jobs` (confirm ≥ 100), run `python -m src.ingest.run_ingest --pages 5` a second time, and query `SELECT COUNT(*) FROM raw_jobs` (confirm no duplicates added). Check duplicate count via `GROUP BY source, source_job_id HAVING COUNT(*) > 1`.
+## Unit 2: Database loader, coverage report, and SQL verification
+4. **Create `src/transform/run_skills.py`** — read `id, title, description` from `raw_jobs`, extract `(all_skills, title_only_skills)` for each job, insert `(job_id, skill)` pairs into `job_skills` inside a single SQLAlchemy transaction with `ON CONFLICT (job_id, skill) DO NOTHING RETURNING job_id`, count newly inserted rows accurately, and print the coverage report (jobs scanned, total pairs extracted, rows newly inserted, share of jobs with ≥ 1 skill, share of skill pairs found only in `title`).
+5. **Run and verify** — ensure Postgres is healthy, run `python -m src.transform.run_skills` twice (confirming run 1 inserts rows and prints coverage; run 2 reports `0` newly inserted), run `SELECT skill, COUNT(*) FROM job_skills GROUP BY 1 ORDER BY 2 DESC LIMIT 10;`, inspect a few real matched rows (especially `r`, `git`, and `data visualisation` if present) to sanity-check false positives, and run final bare `pytest`.
 
 ## Tests to write and run
-- `tests/test_jsearch.py` (TDD: red before `src/ingest/jsearch.py`, green after): `normalise()` field mapping, `job_location` fallback, missing key guard, HTTP 429 single retry success, repeated 5xx error without leaking key/headers.
-- Existing `tests/test_config.py` (untouched) run via bare `pytest`.
-- Live verification: `python -m src.ingest.run_ingest --pages 5` twice + Postgres count and duplicate check.
+- `tests/test_skills.py` (TDD: red before `src/transform/skills.py`, green after).
+- Existing `tests/test_config.py` and `tests/test_jsearch.py` (untouched), run via bare `pytest`.
+- Live Postgres checks: `run_skills` run twice + top-10 skill counts + false-positive spot-check query.
 
 ## What we will not do
-- Will not open, print, search, or edit `.env`, nor log `RAPIDAPI_KEY` or request headers.
-- Will not edit `tests/test_config.py` or `sql/001_schema.sql`.
-- Will not add `--date-posted`, `--query`, skill extraction, analytics SQL, Streamlit dashboard, or FastAPI code.
+- Will not call RapidAPI or touch `.env` (0 API credits used).
+- Will not edit `sql/001_schema.sql`, `tests/test_config.py`, or `tests/test_jsearch.py`.
+- Will not build analytics SQL views, Streamlit dashboard, or FastAPI endpoints (later phases).
 - Will not use `localhost` anywhere (only `127.0.0.1`).

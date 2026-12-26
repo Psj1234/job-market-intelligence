@@ -1,16 +1,17 @@
-# Requirements — Phase 1 (JSearch Ingestion)
+# Requirements — Phase 2 (Skill Enrichment)
 
 ## Goal
-Replace Adzuna settings with JSearch (RapidAPI) settings and build a repeatable ingestion pipeline that fetches India data-role job postings for four queries and upserts them into `raw_jobs` without duplicates.
+Scan every job posting's `title` and `description` in `raw_jobs` for the 24 target skills, store unique `(job_id, skill)` rows in `job_skills` safely on re-runs, and print a coverage report.
 
 ## Functional Requirements (with tests)
-- **R1. JSearch configuration:** Replace `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `ADZUNA_COUNTRY` in `.env.example` and `src/config.py` with `RAPIDAPI_KEY` (default `None`) and `JSEARCH_COUNTRY` (default `"in"`), keeping `DATABASE_URL` unchanged (student updates `.env` manually). *Test:* `tests/test_config.py` (unedited) and `python -c "import src.config"` pass.
-- **R2. JSearch client (`fetch_page`):** `src/ingest/jsearch.py` sends `GET https://jsearch.p.rapidapi.com/search-v2` with headers `X-RapidAPI-Key` and `X-RapidAPI-Host: jsearch.p.rapidapi.com`, params `query`, `country`, `num_pages`, `date_posted="all"`, and `timeout=30`. Missing `RAPIDAPI_KEY` raises `ValueError` before any HTTP call. On HTTP 429 or 5xx, waits 2 seconds and retries once, then raises `RuntimeError` with status code only. *Test:* unit test with mocked HTTP response verifies retry/error handling without leaking keys.
-- **R3. Normalisation (`normalise`):** Maps `job_id` → `source_job_id`, `job_title` → `title`, `employer_name` → `company`, `job_city` (fallback `job_location`) → `location`, `job_description` → `description`, `job_min_salary` → `salary_min`, `job_max_salary` → `salary_max`, `job_employment_type` → `category`, `job_posted_at_datetime_utc` → `posted_at`, `job_apply_link` → `url`, and sets `source="jsearch"`. *Test:* `tests/test_jsearch.py` (TDD: red before code, green after) checks field mapping and `job_location` fallback.
-- **R4. Runner & CLI (`src/ingest/run_ingest.py`):** Runs `QUERIES = ["data analyst", "data scientist", "business analyst", "analytics engineer"]` with query text `f"{keyword} jobs in India"`, `--pages` (integer 1–20, default `5`), skips jobs missing/blank `job_id` (reporting skipped count), upserts into `raw_jobs` with `ON CONFLICT (source, source_job_id) DO UPDATE SET ... fetched_at = NOW()`, prints fetched/upserted counts per query, and prints estimated credits used (`num_pages` per successful call). *Test:* live runs twice with `--pages 5`; `SELECT COUNT(*) FROM raw_jobs` ≥ 100 after run 1 and unchanged (no duplicates) after run 2.
+- **R1. Skill patterns (`src/transform/skills.py`):** Define one compiled regex per skill for exactly these 24 canonical names: `sql`, `python`, `excel`, `power bi`, `tableau`, `r`, `pandas`, `numpy`, `scikit-learn`, `machine learning`, `deep learning`, `statistics`, `a/b testing`, `aws`, `azure`, `gcp`, `spark`, `airflow`, `dbt`, `etl`, `data visualisation`, `nlp`, `docker`, `git`.
+  - Allow minor spelling/punctuation variants inside that single regex (`data visuali[sz]ation`, `scikit[- ]learn`, `power[- ]bi`, `a/b[- ]testing`, `machine[- ]learning`, `deep[- ]learning`).
+  - Use case-insensitive `\b...\b` for the 23 non-`r` skills, and case-sensitive `(?<![A-Za-z0-9&])R(?![A-Za-z0-9&])` for `r` (so `"R, SQL"` matches, while `"r"`, `"HR"`, and `"R&D"` do not).
+  - *Test:* `tests/test_skills.py` (TDD: red before code, green after) checks exact matches, US/UK & hyphen variants, word-boundary false positives (`git` vs `digital`), and case-sensitive `R` vs `r`/`HR`/`R&D`.
+- **R2. Extraction helper (`extract_skills`):** Treat `None` as `""` and scan `title` and `description` separately, returning unique matched skills (and distinguishing title-only matches). *Test:* unit tests in `tests/test_skills.py` check `None` handling, deduplication, and title-only detection.
+- **R3. Runner & coverage report (`src/transform/run_skills.py`):** Read `id, title, description` from `raw_jobs`, insert into `job_skills` using `ON CONFLICT (job_id, skill) DO NOTHING RETURNING job_id` inside a SQLAlchemy transaction, and print: total jobs scanned, total skill pairs extracted, newly inserted row count, share of jobs with ≥ 1 skill, and share of skill pairs found only in `title`. *Test:* run twice (first populates `job_skills`, second reports `0` newly inserted); top-10 SQL query returns sensible skills; bare `pytest` passes (including untouched `test_config.py` and `test_jsearch.py`).
 
 ## Guardrails
-- **Secret protection:** Never open, print, log, or edit `.env`; never include `RAPIDAPI_KEY` or request headers in logs, prints, or exceptions.
-- **No duplicates:** PostgreSQL `UNIQUE (source, source_job_id)` plus `ON CONFLICT ... DO UPDATE` enforces idempotency.
-- **Credit safety:** Validate `--pages` in `[1, 20]` and avoid unnecessary retries (at most 1 retry on 429/5xx).
-- **Phase 1 scope:** Do not edit `tests/test_config.py`, do not change `sql/001_schema.sql`, and do not build skills, analytics SQL, dashboard, or API code.
+- **Idempotency:** `ON CONFLICT (job_id, skill) DO NOTHING` guarantees one row per `(job_id, skill)` across re-runs.
+- **No false positives for `R`/`git`:** Strict regex boundaries prevent common substring collisions.
+- **Scope & safety:** Do not alter `sql/001_schema.sql`, `tests/test_config.py`, or `tests/test_jsearch.py`; do not touch `.env`; use `127.0.0.1` only.
