@@ -1,32 +1,32 @@
-# Code Generation Plan — Phase 5 (FastAPI Search API)
+# Code Generation Plan — Phase 6 (Automation, Run Logging & Docs)
 
 Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
 
-## Unit 1: FastAPI service and mocked `TestClient` tests (TDD)
-- [x] **Step 1:** Add `httpx` to `requirements.txt` and install it into `.venv` (`.\.venv\Scripts\python.exe -m pip install httpx`).
-- [x] **Step 2 (TDD — Red):** Create `tests/test_api.py` using FastAPI `TestClient` and `app.dependency_overrides[get_db]` with a fake DB connection (no live Postgres needed), testing:
-  - `GET /search?q=power%20bi` returns `200` with `JobSearchResult` items including sorted `skills`
-  - `GET /search?q=sql&city=Bengaluru&limit=5` binds city and limit parameters correctly
-  - `GET /search` (missing `q`) and `GET /search?q=` return HTTP `422`
-  - `GET /search?q=sql&limit=101` and `limit=0` return HTTP `422`
-  - `GET /skills?city=Bengaluru` and `GET /skills` (no city) return `SkillCount` lists
-  - `GET /stats` returns `MarketStats` (`total_postings`, `distinct_companies`, `earliest_posted_at`, `latest_posted_at`, `last_ingest_at`)
-  - `normalise_database_url()` rewrites `postgres://` and `postgresql://` → `postgresql+psycopg2://`
+## Unit 1: Run logging, URL normalisation, dashboard line & workflow (TDD)
+- [x] **Step 1 (TDD — Red):** Create `tests/test_run_logging.py` testing:
+  - `src.config.normalise_database_url()` rewrites `postgres://` and `postgresql://` → `postgresql+psycopg2://`
+  - `sql/001_schema.sql` contains `CREATE TABLE IF NOT EXISTS ingest_runs` with all 9 columns (`id`, `started_at`, `finished_at`, `source`, `query`, `rows_fetched`, `rows_upserted`, `status`, `error`)
+  - `log_ingest_run()` in `src/ingest/run_ingest.py` inserts a run row cleanly (success and failure)
+  - `log_skills_run()` in `src/transform/run_skills.py` inserts a run row with `source="skills"` and `query="all_jobs"`
+  - `src/app/dashboard.py` defines `format_last_run()` handling `datetime` and `None` cleanly
+  - `.github/workflows/weekly_ingest.yml` defines `cron: "30 20 * * 0"`, `workflow_dispatch`, `secrets.DATABASE_URL`, `secrets.RAPIDAPI_KEY`, and all pipeline commands
   Run `.\.venv\Scripts\pytest.exe` and record the real failing output.
-- [x] **Step 3 (TDD — Green):** Create `src/api/__init__.py` and `src/api/main.py` implementing:
-  - `normalise_database_url()` and `get_db()` generator dependency (`pool_pre_ping=True`)
-  - Pydantic response models: `JobSearchResult`, `SkillCount`, `MarketStats`
-  - `GET /search`, `GET /skills`, `GET /stats` with bound SQLAlchemy parameters
-- [x] **Step 4:** Run `.\.venv\Scripts\pytest.exe -v` (confirm all tests pass, including untouched Phase 0–4 tests).
-- [x] **Step 5:** Start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` in one command, probe `/docs` (`HTTP 200`), `curl.exe "http://127.0.0.1:8000/search?q=power%20bi"`, `curl.exe "http://127.0.0.1:8000/skills?city=Bengaluru"`, and `curl.exe "http://127.0.0.1:8000/stats"`, then stop the server cleanly.
+- [x] **Step 2:** Update `src/config.py` with `normalise_database_url()` applied to `DATABASE_URL`.
+- [x] **Step 3:** Update `sql/001_schema.sql` adding `CREATE TABLE IF NOT EXISTS ingest_runs (...)`.
+- [x] **Step 4:** Update `src/ingest/run_ingest.py` and `src/transform/run_skills.py` to log `started_at`, `finished_at`, `source`, `query`, `rows_fetched`, `rows_upserted`, `status`, and secret-free `error` into `ingest_runs` (re-raising on error so workflow fails on non-zero exit). *(Also upgraded `run_skills.py` to batched `execute_values` so remote runs finish in ~3.5s instead of minutes.)*
+- [x] **Step 5:** Update `src/app/dashboard.py` with cached `load_last_successful_run(database_url)` (outside `VIEW_QUERIES` so `tests/test_dashboard.py` remains untouched) and `format_last_run()` shown cleanly under the dashboard title.
+- [x] **Step 6:** Create `.github/workflows/weekly_ingest.yml` (Monday 02:00 IST = `30 20 * * 0` UTC + `workflow_dispatch`, Python `3.12`, secrets strictly from GitHub Repository Secrets, never printed).
+- [x] **Step 7 (TDD — Green):** Run `.\.venv\Scripts\pytest.exe -v` (confirm all tests pass, including untouched Phase 0–5 tests).
+- [x] **Step 8:** Run `scripts/setup_db.py` and `python -m src.transform.run_skills` locally (and on the configured remote DB, 0 API credits), then query `SELECT * FROM ingest_runs ORDER BY id;` and verify dashboard `AppTest` shows `"Last successful pipeline run:"`.
 
-## Unit 2: Render deployment and `README.md` update
-- [x] **Step 6:** Student deployed `src/api/main.py` on Render at `https://job-market-intelligence-zqzz.onrender.com`.
-- [x] **Step 7:** Verified the live Render URL (`/docs` HTTP `200`, `/stats` HTTP `200`, `/search` without `q` HTTP `422`, `/search?q=power%20bi&limit=2` HTTP `200`, `/skills?city=Bengaluru` HTTP `200`), added the live API URL to `README.md`, and finalized `guide-docs/build/test-report.md`.
+## Unit 2: Documentation, live verification & GitHub Actions runs
+- [x] **Step 9:** Query fresh summary stats from Postgres (skills share, city counts, salary median, weekly span, total rows) so every finding and bullet uses **real numbers only**.
+- [x] **Step 10:** Write complete `README.md` (question, data source & licence, Mermaid architecture diagram, method, three findings with real numbers, limits, live links, how to run using `127.0.0.1`), `RESUME_BULLETS.md` (real numbers only), and `docs/README.md` (screenshots list).
+- [ ] **Step 11:** Probe both live links (Streamlit + Render — already verified HTTP `200`), guide student to add `DATABASE_URL` and `RAPIDAPI_KEY` GitHub secrets, push to `main`, and verify the first GitHub Actions run + a second manual `workflow_dispatch` run are both green. Write final `guide-docs/build/test-report.md` quoting every real output.
 
 ## Success criteria mapped to steps
-1. `uvicorn src.api.main:app --reload` serves `/docs`, and it loads → **Step 5**
-2. `curl "http://127.0.0.1:8000/search?q=power%20bi"` returns results — show the output → **Step 5**
-3. `pytest` passes → **Step 4**
-4. The public URL is printed and opens → **Step 6, Step 7**
-5. The test report quotes each new test failing before code and passing after (red, then green) → **Step 2, Step 4, Step 7**
+1. After a local run, `ingest_runs` has rows — show query output → **Step 8**
+2. GitHub Actions workflow green on first run and second manual `workflow_dispatch` → **Step 11**
+3. README complete and both live links open → **Step 10, Step 11**
+4. `pytest` passes → **Step 7**
+5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 7, Step 11**

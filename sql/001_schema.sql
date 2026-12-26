@@ -22,3 +22,15 @@ CREATE TABLE IF NOT EXISTS job_skills (
 );
 
 CREATE INDEX IF NOT EXISTS idx_job_skills_skill ON job_skills (skill);
+
+CREATE TABLE IF NOT EXISTS ingest_runs (
+    id BIGSERIAL PRIMARY KEY,
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ,
+    source TEXT NOT NULL,
+    query TEXT,
+    rows_fetched INT,
+    rows_upserted INT,
+    status TEXT NOT NULL,
+    error TEXT
+);

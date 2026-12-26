@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import create_engine, text
@@ -56,6 +57,30 @@ UPSERT_SQL = text(
     """
 )
 
+LOG_RUN_SQL = text(
+    """
+    INSERT INTO ingest_runs (
+        started_at,
+        finished_at,
+        source,
+        query,
+        rows_fetched,
+        rows_upserted,
+        status,
+        error
+    ) VALUES (
+        :started_at,
+        :finished_at,
+        :source,
+        :query,
+        :rows_fetched,
+        :rows_upserted,
+        :status,
+        :error
+    );
+    """
+)
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -90,8 +115,37 @@ def upsert_jobs(engine: Any, rows: list[dict[str, Any]]) -> int:
     return len(values)
 
 
+def log_ingest_run(
+    engine: Any,
+    *,
+    started_at: datetime,
+    finished_at: datetime,
+    source: str,
+    query: str,
+    rows_fetched: int,
+    rows_upserted: int,
+    status: str,
+    error: str | None = None,
+) -> None:
+    """Write one pipeline run record into ingest_runs."""
+    with engine.begin() as conn:
+        conn.execute(
+            LOG_RUN_SQL,
+            {
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "source": source,
+                "query": query,
+                "rows_fetched": rows_fetched,
+                "rows_upserted": rows_upserted,
+                "status": status,
+                "error": error,
+            },
+        )
+
+
 def run(pages: int = 5) -> None:
-    engine = create_engine(DATABASE_URL)
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     credits_used = 0
     total_fetched = 0
     total_upserted = 0
@@ -99,21 +153,56 @@ def run(pages: int = 5) -> None:
     try:
         for keyword in QUERIES:
             full_query = f"{keyword} jobs in India"
-            raw_jobs = fetch_page(full_query, num_pages=pages)
-            credits_used += pages
+            started_at = datetime.now(timezone.utc)
+            fetched = 0
+            upserted = 0
+            try:
+                raw_jobs = fetch_page(full_query, num_pages=pages)
+                credits_used += pages
 
-            fetched = len(raw_jobs)
-            valid_rows: list[dict[str, Any]] = []
-            skipped = 0
-            for raw_job in raw_jobs:
-                row = normalise(raw_job)
-                job_id = row.get("source_job_id")
-                if job_id is None or str(job_id).strip() == "":
-                    skipped += 1
-                    continue
-                valid_rows.append(row)
+                fetched = len(raw_jobs)
+                valid_rows: list[dict[str, Any]] = []
+                skipped = 0
+                for raw_job in raw_jobs:
+                    row = normalise(raw_job)
+                    job_id = row.get("source_job_id")
+                    if job_id is None or str(job_id).strip() == "":
+                        skipped += 1
+                        continue
+                    valid_rows.append(row)
 
-            upserted = upsert_jobs(engine, valid_rows)
+                upserted = upsert_jobs(engine, valid_rows)
+                finished_at = datetime.now(timezone.utc)
+                log_ingest_run(
+                    engine,
+                    started_at=started_at,
+                    finished_at=finished_at,
+                    source="jsearch",
+                    query=full_query,
+                    rows_fetched=fetched,
+                    rows_upserted=upserted,
+                    status="success",
+                    error=None,
+                )
+            except Exception as exc:
+                finished_at = datetime.now(timezone.utc)
+                safe_error = f"{type(exc).__name__}: {str(exc)[:300]}"
+                try:
+                    log_ingest_run(
+                        engine,
+                        started_at=started_at,
+                        finished_at=finished_at,
+                        source="jsearch",
+                        query=full_query,
+                        rows_fetched=fetched,
+                        rows_upserted=upserted,
+                        status="failed",
+                        error=safe_error,
+                    )
+                except Exception:
+                    pass
+                raise
+
             total_fetched += fetched
             total_upserted += upserted
 

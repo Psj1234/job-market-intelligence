@@ -1,36 +1,34 @@
-# Execution Plan — Phase 5 (FastAPI Search API)
+# Execution Plan — Phase 6 (Automation, Run Logging & Docs)
 
-This plan splits Phase 5 into two small units of work, built test-first (TDD) and verified with bare `pytest`, local `uvicorn` + `curl` checks on `127.0.0.1:8000`, and a live Render deployment URL.
+This plan splits Phase 6 into two small units of work, built test-first (TDD) and verified with bare `pytest`, real Postgres outputs, both live URLs, and two green GitHub Actions runs.
 
-## Unit 1: FastAPI service and mocked `TestClient` tests (TDD)
-1. **Add `httpx` to `requirements.txt` and install into `.venv`** — required by FastAPI's `TestClient`.
-2. **Test first (red): create `tests/test_api.py`** — using FastAPI `TestClient` and `app.dependency_overrides[get_db]` with a fake DB connection (no live Postgres needed), test:
-   - `GET /search?q=power%20bi` returns `200` and matches `JobSearchResult` schema including sorted `skills`
-   - `GET /search?q=sql&city=Bengaluru&limit=5` binds city and limit parameters properly
-   - `GET /search` (missing `q`) and `GET /search?q=` return HTTP `422`
-   - `GET /search?q=sql&limit=101` and `limit=0` return HTTP `422`
-   - `GET /skills?city=Bengaluru` and `GET /skills` (no city) return `SkillCount` lists
-   - `GET /stats` returns `MarketStats` (`total_postings`, `distinct_companies`, `earliest_posted_at`, `latest_posted_at`, `last_ingest_at`)
-   - `normalise_database_url()` rewrites `postgres://` and `postgresql://` to `postgresql+psycopg2://`
-   Run bare `pytest` and quote the failing output (`ModuleNotFoundError: No module named 'src.api'`).
-3. **Create `src/api/__init__.py` and `src/api/main.py`** — implement:
-   - `normalise_database_url()` and `get_db()` generator dependency (using `src.config.DATABASE_URL`, `pool_pre_ping=True`)
-   - Pydantic response models: `JobSearchResult`, `SkillCount`, `MarketStats`
-   - `GET /search`, `GET /skills`, `GET /stats` using parameterized SQLAlchemy queries (no SQL injection)
-   - `FastAPI(title="Job Market Intelligence API")` so `/docs` loads cleanly
-4. **Verify locally (green)** — run bare `pytest` (including untouched Phase 0–4 tests), then start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` and probe `/docs`, `GET /search?q=power%20bi`, `GET /skills?city=Bengaluru`, and `GET /stats` in the same command before stopping it.
+## Unit 1: `ingest_runs` logging, URL normalisation, dashboard line & workflow (TDD)
+1. **Test first (red): create `tests/test_run_logging.py`** — test:
+   - `src.config.normalise_database_url()` converts `postgres://` and `postgresql://` to `postgresql+psycopg2://`
+   - `sql/001_schema.sql` defines `CREATE TABLE IF NOT EXISTS ingest_runs` with all 9 required columns (`id`, `started_at`, `finished_at`, `source`, `query`, `rows_fetched`, `rows_upserted`, `status`, `error`)
+   - `log_ingest_run()` helper in `src/ingest/run_ingest.py` executes a parameterized insert with all expected fields (success & failure)
+   - `src/transform/run_skills.py` calls the same run-log insert with `source="skills"`, `query="all_jobs"`, `status="success"`
+   - `.github/workflows/weekly_ingest.yml` contains `cron: "30 20 * * 0"`, `workflow_dispatch`, `secrets.DATABASE_URL`, `secrets.RAPIDAPI_KEY`, and all pipeline commands (`setup_db.py`, `run_ingest`, `run_skills`, `run_views.py`, `check_data.py`)
+   Run bare `pytest` and quote the failing output.
+2. **Update `src/config.py`** — add `normalise_database_url()` and apply it to `DATABASE_URL` so every script and GitHub Actions run works with `postgres://` / `postgresql://` URLs.
+3. **Update `sql/001_schema.sql`** — append `CREATE TABLE IF NOT EXISTS ingest_runs (...)` with the exact 9 columns.
+4. **Update `src/ingest/run_ingest.py` and `src/transform/run_skills.py`** — log one row per query in `run_ingest.py` (`source="jsearch"`) and one row per run in `run_skills.py` (`source="skills"`, `query="all_jobs"`), catching exceptions to record `status="failed"` with a secret-free error message before re-raising so non-zero exit fails GitHub Actions loudly.
+5. **Update `src/app/dashboard.py`** — add cached `load_last_successful_run(database_url)` querying `SELECT MAX(finished_at) FROM ingest_runs WHERE status = 'success'` (outside `VIEW_QUERIES` so `tests/test_dashboard.py` stays untouched) and render a clean caption under the title (gracefully handling `None` or a missing table).
+6. **Create `.github/workflows/weekly_ingest.yml`** — weekly schedule `30 20 * * 0` (Monday 02:00 IST) + `workflow_dispatch`, Python `3.12`, `pip install -r requirements.txt`, then `setup_db.py` → `run_ingest --pages 5` → `run_skills` → `run_views.py` → `check_data.py`, passing `DATABASE_URL` and `RAPIDAPI_KEY` solely from repository secrets without echoing them.
+7. **Verify locally (green)** — run bare `pytest` (including untouched Phase 0–5 tests), apply `scripts/setup_db.py`, run `python -m src.transform.run_skills` (0 API credits!) and verify rows in `ingest_runs` via SQL, and test `dashboard.py` with `AppTest`.
 
-## Unit 2: Render deployment and `README.md` update
-5. **Deploy on Render** — guide the student to deploy the FastAPI service from `https://github.com/Psj1234/job-market-intelligence.git` (`main` branch, build command `pip install -r requirements.txt`, start command `uvicorn src.api.main:app --host 0.0.0.0 --port $PORT`, env var `DATABASE_URL` pointing to their populated cloud Postgres DB).
-6. **Verify public URL & update `README.md`** — once the student provides the live Render URL, probe `/stats`, `/docs`, and `/search?q=power%20bi`, add the **"Live Search API"** section to `README.md`, and write `guide-docs/build/test-report.md` quoting every real output.
+## Unit 2: Full documentation, live verification & GitHub Actions runs
+8. **Query real summary stats from Postgres** — pull fresh verified numbers for the three findings in `README.md` and every bullet in `RESUME_BULLETS.md` (zero invented figures).
+9. **Write `README.md`, `RESUME_BULLETS.md`, and `docs/README.md`** — complete all required README sections (question, data source & licence, Mermaid architecture diagram, method, three real-number findings, limits, live links, how to run using `127.0.0.1`).
+10. **Verify live links & GitHub Actions** — probe both live URLs, guide the student to add `DATABASE_URL` and `RAPIDAPI_KEY` as GitHub Repository Secrets, push to `main`, and verify the first run and a second manual `workflow_dispatch` run are both green.
 
 ## Tests to write and run
-- `tests/test_api.py` (TDD: red before `src/api/main.py`, green after; mocked DB via `TestClient`).
-- Existing Phase 0–4 tests (untouched), run via bare `pytest`.
-- Local `uvicorn` + `curl` checks on `127.0.0.1:8000` + live Render URL verification.
+- `tests/test_run_logging.py` (TDD: red before implementation, green after).
+- Existing Phase 0–5 tests (untouched), run via bare `pytest`.
+- Live local `setup_db.py`, `run_skills.py`, `ingest_runs` query, dashboard `AppTest`, both live URL probes, and 2 green GitHub Actions runs.
 
 ## What we will not do
-- Will not open, print, search, or commit `.env` or `.env.local`.
-- Will not edit Phase 0–4 tests, `sql/001_schema.sql`, `sql/002_views.sql`, or `src/app/dashboard.py`.
-- Will not build automation/scheduling (Phase 6) or rewrite the full README.
+- Will not open, print, search, or commit `.env` or `.env.local`, or print any secret in GitHub Actions logs.
+- Will not invent any metrics in `README.md` or `RESUME_BULLETS.md`.
+- Will not edit Phase 0–5 test files or add features beyond Phase 6.
 - Will not use `localhost` anywhere (only `127.0.0.1`).

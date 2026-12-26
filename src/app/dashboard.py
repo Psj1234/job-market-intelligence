@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 from typing import Any
@@ -69,6 +70,33 @@ def load_view(query_key: str, database_url: str) -> pd.DataFrame:
     engine = _get_engine(database_url)
     with engine.connect() as conn:
         return pd.read_sql(text(sql), conn)
+
+
+@st.cache_data(ttl=3600)
+def load_last_successful_run(database_url: str) -> datetime | None:
+    """Return the latest successful pipeline run timestamp from ingest_runs."""
+    engine = _get_engine(database_url)
+    try:
+        with engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT MAX(finished_at) FROM ingest_runs "
+                    "WHERE status = 'success';"
+                )
+            ).scalar()
+    except Exception:
+        return None
+
+
+def format_last_run(last_run: datetime | None) -> str:
+    """Format the pipeline freshness caption safely."""
+    if last_run is None:
+        return "No successful run logged yet."
+    if last_run.tzinfo is not None:
+        utc_ts = last_run.astimezone(timezone.utc)
+    else:
+        utc_ts = last_run.replace(tzinfo=timezone.utc)
+    return f"Last successful pipeline run: {utc_ts.strftime('%Y-%m-%d %H:%M:%S')} UTC"
 
 
 def compute_kpis(
@@ -253,6 +281,9 @@ def main() -> None:
     )
 
     database_url = get_database_url()
+    last_run = load_last_successful_run(database_url)
+    st.caption(format_last_run(last_run))
+
     top_skills_df = load_view("top_skills", database_url)
     weekly_df = load_view("postings_weekly", database_url)
     city_df = load_view("city_skills", database_url)

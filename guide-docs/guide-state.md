@@ -1,22 +1,22 @@
-# G.U.I.D.E. State — Phase 5 (FastAPI Search API)
+# G.U.I.D.E. State — Phase 6 (Automation, Run Logging & Docs)
 
-- **Current phase:** Phase 5 of 7 — FastAPI search API and public deployment
-- **Current stage:** 7. Finish (Deploy) — complete; committing with student's message `phase 5: FastAPI search service deployed on Render`
-- **Next stage:** Begin Phase 6 (Automation and documentation)
+- **Current phase:** Phase 6 of 7 — Run logging, weekly GitHub Actions, README & resume bullets
+- **Current stage:** 6. Code and test run (Build) — Steps 1–10 complete; paused for Step 11 (GitHub secrets + 2 green Actions runs)
+- **Next stage:** Verify both GitHub Actions runs are green, finalize `test-report.md`, then Stage 7 (Finish)
 
 ## Stages completed
-- [x] 1. Start (2026-12-26T18:18:04Z) — Phase 4 notes archived to `guide-history/phase-4/`
-- [x] 2. Requirements (Discover) — approved (2026-12-26T18:56:00Z)
-- [x] 3. User stories — skipped (not requested for Phase 5)
-- [x] 4. Execution plan (Discover) — approved (2026-12-26T18:56:53Z)
-- [x] 5. Code generation plan (Build) — approved (2026-12-26T18:57:53Z)
-- [x] 6. Code and test run (Build) — Steps 1–7 complete (`28 passed in 5.92s`, local & Render `/docs`, `/stats`, `/search`, `/skills` verified, `README.md` updated)
-- [x] 7. Finish (Deploy) — audit retrospective and state updated; ready for key check and commit (2026-12-26T19:19:39Z)
+- [x] 1. Start (2026-12-26T19:26:59Z) — Phase 5 notes archived to `guide-history/phase-5/`
+- [x] 2. Requirements (Discover) — approved (2026-12-26T19:33:41Z)
+- [x] 3. User stories — skipped (not requested for Phase 6)
+- [x] 4. Execution plan (Discover) — approved (2026-12-26T19:38:09Z)
+- [x] 5. Code generation plan (Build) — approved (2026-12-26T19:39:01Z)
+- [ ] 6. Code and test run (Build) — Steps 1–10 complete (`34 passed in 5.90s`, `ingest_runs` populated, dashboard caption live, `README.md` / `RESUME_BULLETS.md` / `docs/README.md` written, both live URLs HTTP `200`); awaiting Step 11 GitHub Actions runs
+- [ ] 7. Finish (Deploy)
 
 ## Decisions recorded
-- Q1: A (deploy on Render Python Web Service)
-- Q2: A (parameterized `ILIKE` on `title`/`description` for `q`, and on `location` for `city`)
-- Q3: A (`q` `min_length=1`, `limit` default `20`, validated `1..100`, automatic HTTP `422`)
-- Q4: A (`GET /skills?city=` filters `LOWER(city) = LOWER(:city)`, or aggregates `SUM(postings)` across all cities when omitted)
-- Q5: A (add `httpx` to `requirements.txt` and install in `.venv`)
-- Q6: A (`normalise_database_url()` in `src/api/main.py` with `pool_pre_ping=True` and FastAPI `Depends(get_db)`)
+- Q1: A (add `CREATE TABLE IF NOT EXISTS ingest_runs (...)` to `sql/001_schema.sql`)
+- Q2: A (log one row per query in `run_ingest.py` and one row per run in `run_skills.py`, including failed status with secret-free error)
+- Q3: A (add `normalise_database_url()` in `src/config.py`)
+- Q4: A (show `"Last successful pipeline run: ..."` caption under dashboard title, cached 1h, outside `VIEW_QUERIES`)
+- Q5: A (`.github/workflows/weekly_ingest.yml` on `30 20 * * 0` + `workflow_dispatch`, Python `3.12`, running setup → ingest `--pages 5` → skills → views → checks)
+- Q6: A (create `docs/README.md` listing screenshots to capture; avoid broken image links)

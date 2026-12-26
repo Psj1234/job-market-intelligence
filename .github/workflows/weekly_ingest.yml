@@ -1,0 +1,43 @@
+name: Weekly Job Market Ingest
+
+on:
+  schedule:
+    # Every Monday at 02:00 IST (UTC+05:30) = Sunday 20:30 UTC
+    - cron: "30 20 * * 0"
+  workflow_dispatch:
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+      JSEARCH_COUNTRY: in
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Ensure database schema exists
+        run: python scripts/setup_db.py
+
+      - name: Fetch job postings from JSearch
+        run: python -m src.ingest.run_ingest --pages 5
+
+      - name: Extract skills into job_skills
+        run: python -m src.transform.run_skills
+
+      - name: Apply analytics views
+        run: python scripts/run_views.py
+
+      - name: Run data quality checks
+        run: python scripts/check_data.py
