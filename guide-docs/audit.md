@@ -72,3 +72,13 @@ Follow the classroom G.U.I.D.E. workflow in `.agents/rules/guide-workflow.md`. B
 **Student said:** "push workflow — commit message: phase 6: run logging, weekly workflow, README and resume bullets"
 **Done:** Staging Phase 6 files (including `.github/workflows/weekly_ingest.yml` and `guide-history/phase-5/`), running secret key check on staged files, committing with the student's exact message, and pushing to `origin main`.
 **Decision:** Trigger and verify the two GitHub Actions runs next (Step 11), then finalize Stage 7 (Finish).
+
+## Finish — Requested update to 337 snapshot, 2026-12-27T06:19:35Z
+**Student said:** "checked and approved — update the numbers to 337, commit message: phase 6: run logging, weekly workflow, README and resume bullets"
+**Student said:** "checked and approved — update the numbers to 337, commit message: phase 6: run logging, weekly workflow and README"
+**Done:** Queried fresh live Postgres stats for the `337`-posting snapshot (`301` companies, `1,162` skill links, `78.0%` coverage, SQL `51.3%`, Python `45.7%`, ML `26.7%`, `25` salary rows / `7.4%`, `0` duplicates), updated `README.md` and `RESUME_BULLETS.md`, updated `guide-docs/guide-state.md`, staged final Phase 6 files, ran staged-file key check (no matches), and committed with the student's latest message `phase 6: run logging, weekly workflow and README`.
+**Decision:** Phase 6 (final phase) complete and committed.
+
+**Retrospective:**
+- *What went well:* Live CI verification caught the `30s` JSearch timeout immediately, `ingest_runs` logged both successes and the timeout failure with zero secret leaks, switching `run_skills.py` to batched `execute_values` cut remote runtime to seconds, and two consecutive `workflow_dispatch` runs passed cleanly with `0` duplicates.
+- *What to change in the next phase:* Start new pipelines with batched SQL (`execute_values`) and generous HTTP timeouts plus transient-error retries from day one, and always keep documentation numbers tied directly to a fresh DB query.

@@ -37,8 +37,8 @@ flowchart LR
 ## Method
 
 1. **Ingestion (`src/ingest/jsearch.py`, `src/ingest/run_ingest.py`):**
-   - Calls `GET https://jsearch.p.rapidapi.com/search-v2` with one 2-second retry on HTTP `429`/`5xx`, never logging keys or headers.
-   - **Deduplication across calls:** JSearch `/search-v2` base64-encodes `job_id` as `<stable_id>:<rotating_token>:<checksum>`, so the same posting returns a different full `job_id` on every call. `stable_job_id()` extracts the 24-character stable prefix before upserting with `ON CONFLICT (source, source_job_id) DO UPDATE`, eliminating cross-run and intra-query duplicates.
+   - Calls `GET https://jsearch.p.rapidapi.com/search-v2` with a `60`-second timeout and one 2-second retry on HTTP `429`, `5xx`, or transient timeout/network errors, never logging keys or headers.
+   - **Deduplication across calls:** JSearch `/search-v2` base64-encodes `job_id` as `<stable_id>:<rotating_token>:<checksum>`, so the same posting returns a different full `job_id` on every call. `stable_job_id()` extracts the 24-character stable prefix before upserting with `ON CONFLICT (source, source_job_id) DO UPDATE`, eliminating cross-run and intra-query duplicates (`0` duplicate source IDs, `0` duplicate URLs).
 2. **Skill enrichment (`src/transform/skills.py`, `src/transform/run_skills.py`):**
    - Scans `title` and `description` separately against `24` canonical regex patterns (one per skill), tolerating minor US/UK and hyphen variants (`data visuali[sz]ation`, `scikit[- ]learn`, `power[- ]bi`, `a/b[- ]testing`, `machine[- ]learning`, `deep[- ]learning`).
    - Strict word boundaries avoid false positives (`git` never matches `"digital"`), and `r` matches standalone capital `R` only (`(?<![A-Za-z0-9&])R(?![A-Za-z0-9&])`), excluding lowercase `r`, `"HR"`, and `"R&D"`.
@@ -53,18 +53,18 @@ flowchart LR
    - Streamlit dashboard reads strictly from the four analytics views (cached 1 hour) plus the latest successful `ingest_runs` timestamp.
    - FastAPI service exposes `GET /search`, `GET /skills`, and `GET /stats` with Pydantic response models, parameterized SQL, `limit` capped at `100`, and HTTP `422` validation errors.
 
-## Key Findings (snapshot: 233 unique postings, 215 companies)
+## Key Findings (snapshot: 337 unique postings, 301 companies)
 
-1. **SQL and Python lead data-role demand:** Across `233` unique postings (`811` skill matches, `184 / 233 = 79.0%` coverage across all `24` tracked skills), **`sql`** appears in **`116` postings (`49.8%`)** and **`python`** in **`110` (`47.2%`)**, ahead of **`machine learning`** (`65`, `27.9%`), **`power bi`** (`49`, `21.0%`), **`statistics`** (`48`, `20.6%`), and **`excel`** (`46`, `19.7%`).
-2. **Hiring clusters in major metro hubs:** Outside broad `"India"` tags (`42` postings), the largest named hubs are **Bengaluru (`26`)**, **Hyderabad (`21`)**, **Gurugram (`17`)**, **Chennai (`16`)**, and **Noida (`10`)**. Top hiring companies in this snapshot include **EXL** (`4` postings, top skill `sql`), **Tiger Analytics** (`4`, `python`), and **IBM** (`3`, `sql`).
-3. **Most postings omit salary:** Only **`18` of `233` postings (`7.7%`)** disclose a salary range — all `Full–time`, with a median range of **`700,000.00` to `1,500,000.00`** (`v_salary_by_category`).
+1. **SQL and Python lead data-role demand:** Across `337` unique postings (`1,162` skill matches, `263 / 337 = 78.0%` coverage across all `24` tracked skills), **`sql`** appears in **`173` postings (`51.3%`)** and **`python`** in **`154` (`45.7%`)**, ahead of **`machine learning`** (`90`, `26.7%`), **`power bi`** (`75`, `22.3%`), **`statistics`** (`68`, `20.2%`), and **`excel`** (`67`, `19.9%`).
+2. **Hiring clusters in major metro hubs:** Outside broad `"India"` tags (`68` postings), the largest named hubs are **Bengaluru (`40`)**, **Hyderabad (`30`)**, **Gurugram (`21`)**, **Chennai (`20`)**, and **Mumbai (`16`)**. Top hiring companies in this snapshot include **Tiger Analytics** (`5` postings, top skill `python`), **Amgen** (`4`, `machine learning`), **EXL** (`4`, `sql`), **Amazon Music** (`3`, `sql`), and **Cognizant** (`3`, `excel`).
+3. **Most postings omit salary:** Only **`25` of `337` postings (`7.4%`)** disclose a salary range — **`24` `Full–time`** (median range **`700,000.00` to `1,500,000.00`**) and **`1` `Part-time`** (`300,000.00` to `550,000.00`).
 
 ## Limits
 
-- **Sample size & quota:** `233` unique postings is a small snapshot bounded by JSearch's `200`-credit/month free tier.
-- **Regex coverage:** `49` postings (`21.0%`) matched none of the `24` tracked skills; abbreviations like `ML`, `DL`, or `sklearn` are not counted to avoid false positives.
-- **Missing fields:** `28` of `233` postings lack `posted_at` (excluded from weekly views); only `18` state a salary.
-- **Location granularity:** When JSearch omits `job_city`, the fallback `job_location` records broader labels such as `"India"` (`42` rows) or `"Anywhere"` (`7` rows).
+- **Sample size & quota:** `337` unique postings is a modest snapshot bounded by JSearch's `200`-credit/month free tier.
+- **Regex coverage:** `74` postings (`22.0%`) matched none of the `24` tracked skills; abbreviations like `ML`, `DL`, or `sklearn` are not counted to avoid false positives.
+- **Missing fields:** `40` of `337` postings lack `posted_at` (excluded from weekly views); only `25` state a salary.
+- **Location granularity:** When JSearch omits `job_city`, the fallback `job_location` records broader labels such as `"India"` (`68` rows).
 - **Free-tier hosting:** Render's free web service sleeps when idle and can take ~20–50 seconds to wake on the first request.
 
 ## Screenshots

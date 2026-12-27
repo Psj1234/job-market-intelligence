@@ -22,7 +22,7 @@ Each step will be checked off as it runs in Stage 6 (Code and test run). New tes
 ## Unit 2: Documentation, live verification & GitHub Actions runs
 - [x] **Step 9:** Query fresh summary stats from Postgres (skills share, city counts, salary median, weekly span, total rows) so every finding and bullet uses **real numbers only**.
 - [x] **Step 10:** Write complete `README.md` (question, data source & licence, Mermaid architecture diagram, method, three findings with real numbers, limits, live links, how to run using `127.0.0.1`), `RESUME_BULLETS.md` (real numbers only), and `docs/README.md` (screenshots list).
-- [ ] **Step 11:** Probe both live links (Streamlit + Render — already verified HTTP `200`), guide student to add `DATABASE_URL` and `RAPIDAPI_KEY` GitHub secrets, push to `main`, and verify the first GitHub Actions run + a second manual `workflow_dispatch` run are both green. Write final `guide-docs/build/test-report.md` quoting every real output.
+- [x] **Step 11:** Verified both live links (Streamlit HTTP `200`, Render `/docs` & `/stats` HTTP `200`), pushed workflow (`da67fa6`) + timeout-retry fix (`4bebf77`), verified **two green GitHub Actions runs** (`52003834629` and `52004191976`), verified `14` rows in `ingest_runs`, `raw_jobs=337`, `job_skills=1162`, `dup_source_ids=0`, `dup_urls=0`, and wrote final `guide-docs/build/test-report.md`.
 
 ## Success criteria mapped to steps
 1. After a local run, `ingest_runs` has rows — show query output → **Step 8**

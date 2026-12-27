@@ -1,8 +1,8 @@
 # G.U.I.D.E. State — Phase 6 (Automation, Run Logging & Docs)
 
-- **Current phase:** Phase 6 of 7 — Run logging, weekly GitHub Actions, README & resume bullets
-- **Current stage:** 6. Code and test run (Build) — Steps 1–10 complete; paused for Step 11 (GitHub secrets + 2 green Actions runs)
-- **Next stage:** Verify both GitHub Actions runs are green, finalize `test-report.md`, then Stage 7 (Finish)
+- **Current phase:** Phase 6 of 7 — Run logging, weekly GitHub Actions, README & resume bullets (FINAL PHASE)
+- **Current stage:** 7. Finish (Deploy) — complete; committing with student's message `phase 6: run logging, weekly workflow and README`
+- **Next stage:** All phases (0–6) complete!
 
 ## Stages completed
 - [x] 1. Start (2026-12-26T19:26:59Z) — Phase 5 notes archived to `guide-history/phase-5/`
@@ -10,8 +10,8 @@
 - [x] 3. User stories — skipped (not requested for Phase 6)
 - [x] 4. Execution plan (Discover) — approved (2026-12-26T19:38:09Z)
 - [x] 5. Code generation plan (Build) — approved (2026-12-26T19:39:01Z)
-- [ ] 6. Code and test run (Build) — Steps 1–10 complete (`34 passed in 5.90s`, `ingest_runs` populated, dashboard caption live, `README.md` / `RESUME_BULLETS.md` / `docs/README.md` written, both live URLs HTTP `200`); awaiting Step 11 GitHub Actions runs
-- [ ] 7. Finish (Deploy)
+- [x] 6. Code and test run (Build) — Steps 1–11 complete (`35 passed in 2.30s`, 14 `ingest_runs` rows, 2 green GitHub Actions runs `52003834629` & `52004191976`, `raw_jobs=337`, `job_skills=1162`, `dup_source_ids=0`, `dup_urls=0`)
+- [x] 7. Finish (Deploy) — `README.md` & `RESUME_BULLETS.md` updated to verified `337`-posting snapshot; audit retrospective and state updated; ready for key check and commit (2026-12-27T06:19:35Z)
 
 ## Decisions recorded
 - Q1: A (add `CREATE TABLE IF NOT EXISTS ingest_runs (...)` to `sql/001_schema.sql`)
