@@ -14,7 +14,7 @@ Each step will be checked off as it runs in Stage 6 (Code and test run). New tes
 - [x] **Step 7:** Update `frontend/src/app/globals.css` and `layout.tsx` (clean light editorial/product theme, `Inter` font, off-white canvas, deep teal accent), and create shared components in `frontend/src/components/` (`Navbar.tsx`, `ColdStartBanner.tsx`, `MatchBadge.tsx`, `SkillChips.tsx`, `FilterBar.tsx`).
 - [x] **Step 8:** Build all 8 Next.js App Router pages: `/`, `/login`, `/signup`, `/upload`, `/for-you`, `/jobs/[id]`, `/search`, and `/profile`.
 - [x] **Step 9:** Run `npm run build` in `frontend/`, re-run `node --test frontend/tests/helpers.test.mjs` and bare `.\.venv\Scripts\pytest.exe -v`, check for `localhost` references, and update `README.md` with frontend instructions.
-- [ ] **Step 10:** Write `guide-docs/build/test-report.md` quoting every real red/green/build output, then pause for pushing Phases 7–11 to GitHub (setting `JWT_SECRET` on Render) and deploying `frontend/` on Vercel (Root Directory = `frontend`, `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`) so we can verify the live Vercel URL end to end before Finish.
+- [x] **Step 10:** Write `guide-docs/build/test-report.md` quoting every real red/green/build output, then pause for pushing Phases 7–11 to GitHub (setting `JWT_SECRET` on Render) and deploying `frontend/` on Vercel (Root Directory = `frontend`, `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`) so we can verify the live Vercel URL end to end before Finish.
 
 ## Success criteria mapped to steps
 1. Public Vercel URL opens; sign up → upload → "For you" feed → job detail → Apply opens source link in a new tab → **Step 8, Step 9, Step 10**

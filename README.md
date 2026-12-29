@@ -8,6 +8,7 @@ An end-to-end Python, SQL, Streamlit, and FastAPI data pipeline tracking data-ro
 
 ## Live Links
 
+- **Product Web App (Vercel, Next.js):** https://job-market-intelligence-lyart.vercel.app/
 - **Interactive Dashboard (Streamlit Community Cloud, no login):** https://jobmarketintelligence.streamlit.app/
 - **Search API (Render):** https://job-market-intelligence-zqzz.onrender.com
 - **API Docs (Swagger UI):** https://job-market-intelligence-zqzz.onrender.com/docs

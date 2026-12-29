@@ -72,3 +72,15 @@ Follow the classroom G.U.I.D.E. workflow in `.agents/rules/guide-workflow.md`. B
 **Student said:** "push phase 11 — commit message: phase 11: Next.js frontend and CORS"
 **Done:** Verified `67 passed, 1 warning` (`pytest`), `5/5` (`node --test`), `next build` green (all 8 routes generated), and empty `localhost` grep. Staged Phase 11 files + `guide-history/phase-10/`, ran secret key check on staged files, committed with `phase 11: Next.js frontend and CORS`, and pushed `main` to `origin/main` so Render and Vercel can deploy.
 **Decision:** Waiting for student's live Vercel URL and end-to-end verification before Stage 7 (Finish).
+
+## Build — Live Vercel Verified, 2026-12-29T20:00:27Z
+**Student said:** "https://job-market-intelligence-lyart.vercel.app/"
+**Done:** Verified all key live Vercel routes return `200` (`/`, `/for-you`, `/search`, `/upload`, `/profile`) and live Render `/stats` returns `HTTP/1.1 200 OK` with `access-control-allow-origin: https://job-market-intelligence-lyart.vercel.app`. Added the live URL to `README.md` and updated `test-report.md`, `code-generation-plan.md`, and `guide-state.md`.
+**Decision:** Waiting for student's manual browser end-to-end walkthrough and Finish commit approval.
+
+## Finish, 2026-12-29T20:09:31Z
+**Student said:** "checked and approved — commit message: phase 11: add live Vercel URL and finish notes"
+**Done:** Live end-to-end walkthrough approved on `https://job-market-intelligence-lyart.vercel.app/` (sign up → upload → `/for-you` filters → `/jobs/[id]` → Apply new tab → **Delete now**). Updated `README.md` with the live URL, `guide-state.md` to Stage 7 complete, and staged the 5 modified files for commit `phase 11: add live Vercel URL and finish notes`.
+**Decision:** Phase 11 approved and ready to commit.
+**Retrospective — What went well:** Pairing `node --test` pure helper tests with `tests/test_cors.py` kept TDD fast with zero extra test dependencies, and catching `usePathname()`/`useParams()` `<Suspense>` boundaries during `next build` prevented a broken Vercel deployment.
+**Retrospective — What to change next phase:** Check Next.js `frontend/.gitignore` rules like `.env*` before staging and consider adding a saved-jobs bookmark flow or browser E2E smoke test next phase.

@@ -74,9 +74,19 @@ Route (app)
 
 Command: `git grep -n "localhost" -- src/ tests/ .env.example frontend/src frontend/tests frontend/.env.example` returned no matches (exit code `1`).
 
-## 5. Pending Live Vercel Verification
+## 5. Live Vercel & Render CORS Verification
 
-Waiting for:
-1. Pushing Phases 7–11 commits to GitHub and setting `JWT_SECRET` in Render environment variables.
-2. Deploying on Vercel with **Root Directory = `frontend`** and `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`.
-3. Confirming the public Vercel URL opens and completes: sign up → upload → "For you" feed with filters → job detail → Apply new tab → Delete now.
+- Public Vercel URL: `https://job-market-intelligence-lyart.vercel.app/`
+
+```text
+VERCEL_ROOT=200
+VERCEL_FOR_YOU=200
+VERCEL_SEARCH=200
+VERCEL_UPLOAD=200
+VERCEL_PROFILE=200
+
+HTTP/1.1 200 OK
+access-control-allow-origin: https://job-market-intelligence-lyart.vercel.app
+```
+
+Waiting for student's manual end-to-end walkthrough in the browser (sign up → upload → `/for-you` filters → `/jobs/[id]` → Apply new tab → **Delete now**) before Stage 7 Finish.

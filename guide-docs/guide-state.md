@@ -1,8 +1,8 @@
 # G.U.I.D.E. State — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
 
 - **Current phase:** v2, Phase 5 of 7 (project phase 11) — Next.js App Router frontend in `frontend/` (auth, upload, for-you, job detail, search, profile), FastAPI CORS, and Vercel deployment
-- **Current stage:** 6. Code and test run (Build) — code, tests (`67` pytest + `5` node tests), and production build complete; waiting for GitHub push, Render `JWT_SECRET`, and Vercel deploy URL
-- **Next stage:** 7. Finish (Deploy) — verify live Vercel URL end to end, update README with live link, audit retrospective, and commit when requested
+- **Current stage:** 7. Finish (Deploy) — complete, committed with `phase 11: add live Vercel URL and finish notes`
+- **Next stage:** Phase 12 (v2, Phase 6) when started by the student
 
 ## Stages completed
 - [x] 1. Start (2026-12-29T18:58:51Z) — repo checked at `8a4fcf3`, Phase 10 archived to `guide-history/phase-10/`
@@ -10,8 +10,8 @@
 - [x] 3. User stories (not requested for this phase)
 - [x] 4. Execution plan (Discover) — approved (2026-12-29T19:06:50Z)
 - [x] 5. Code generation plan (Build) — approved (2026-12-29T19:07:38Z)
-- [ ] 6. Code and test run (Build) — Steps 1–9 done (`67 passed`, `5/5` node tests, `next build` green); waiting for Vercel deploy & live check
-- [ ] 7. Finish (Deploy)
+- [x] 6. Code and test run (Build) — all 10 steps done (`67 passed`, `5/5` node tests, `next build` green, live Vercel `200` & Render CORS verified)
+- [x] 7. Finish (Deploy) — live walkthrough approved, audit entry with two-line retrospective written (2026-12-29T20:09:31Z)
 
 ## Decisions recorded
 - Q1: A (`localStorage` + `Authorization: Bearer` helper)
