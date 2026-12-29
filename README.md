@@ -99,4 +99,10 @@ uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8000
 
 # 7. Run the full test suite (no live Postgres required for unit tests)
 pytest
+
+# 8. Start the Next.js frontend (http://127.0.0.1:3000)
+cd frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
 ```

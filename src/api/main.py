@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -20,6 +21,7 @@ from src.api.auth import (
     verify_password,
 )
 from src.api.database import get_db, normalise_database_url  # noqa: F401
+from src.config import CORS_ORIGIN_REGEX, CORS_ORIGINS
 from src.api.matching import (
     APPLIES_PER_CATEGORY_SQL,
     APPLIES_PER_DAY_SQL,
@@ -63,6 +65,15 @@ app = FastAPI(
     title="Job Market Intelligence API",
     description="Search India data-role job postings, top skills by city, and market summary stats.",
     version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 

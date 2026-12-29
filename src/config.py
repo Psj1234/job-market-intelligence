@@ -20,3 +20,6 @@ DATABASE_URL = normalise_database_url(os.getenv("DATABASE_URL") or DEFAULT_DATAB
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY") or None
 JSEARCH_COUNTRY = os.getenv("JSEARCH_COUNTRY") or "in"
 JWT_SECRET = os.getenv("JWT_SECRET") or None
+_raw_cors = os.getenv("CORS_ORIGINS") or "http://127.0.0.1:3000"
+CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX") or r"^https://.*\.vercel\.app$"

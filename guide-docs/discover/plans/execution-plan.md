@@ -1,35 +1,32 @@
-# Execution Plan — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
+# Execution Plan — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
 
-## Unit 1: Migration, matching engine, endpoints & offline evaluation (TDD)
+## Unit 1: FastAPI CORS + Next.js scaffold & shared helpers (TDD)
 Files to add or change, in order:
-1. **`tests/test_matching_and_tracking.py`** (new, written first for TDD Red):
-   - Scoring unit tests: full skill overlap, partial overlap, zero-skill fallback to TF-IDF cosine, TF-IDF tie-breaking, sorted `matched_skills` / `missing_skills`.
-   - `GET /match`: ranked results with `match_pct`, `matched_skills`, `missing_skills`, `apply_url` (`/go/{job_id}`), filters (`category`, `location`, `job_type`, `limit`), fallback when no `resumes` row exists, `401` without JWT.
-   - `GET /jobs/{id}`: full job detail (`200`) and missing job (`404`).
-   - Extended `GET /search`: optional `category`, `location`, `job_type` filters bound cleanly without breaking existing `q`/`city`/`limit`.
-   - `GET /go/{job_id}`: `follow_redirects=False` returns `302` `Location`, inserts into `apply_clicks` (`user_id=None` when anonymous, `user_id` when valid Bearer token sent), returns `404` for missing job or non-`http(s)` URL.
-   - `GET /analytics/applies`: returns `most_applied_jobs`, `applies_per_category`, `applies_per_day` with no user PII.
-   - Migration check for `sql/006_apply_clicks.sql`.
-   - Offline evaluation check calling `scripts/evaluate_matching.py` on `tests/eval_resume_jobs.json`.
-2. **`sql/001_schema.sql`**, **`sql/006_apply_clicks.sql`** (new), **`scripts/migrate_apply_clicks.py`** (new): idempotent `apply_clicks` table.
-3. **`src/api/auth.py`**: add `get_optional_current_user` (returns `UserOut | None`, never raises `401` when header is absent/invalid).
-4. **`src/api/matching.py`** (new): pure-Python tokeniser, IDF computation, TF-IDF cosine similarity, `score_job_match()`, `rank_jobs()`, Pydantic response models (`MatchedJob`, `JobDetail`, `ApplyAnalytics`, etc.), and SQL queries for `/match`, `/jobs/{id}`, `/go/{job_id}`, and `/analytics/applies`.
-5. **`src/api/main.py`**: wire `GET /match`, `GET /jobs/{job_id}`, extended `GET /search` filters (`category`, `location`, `job_type`), `GET /go/{job_id}`, and `GET /analytics/applies`. Keep `/skills`, `/stats`, `/auth/*`, `/profile/*` untouched.
-6. **`tests/eval_resume_jobs.json`** (new) & **`scripts/evaluate_matching.py`** (new): 20 hand-labelled India job postings against a sample data-analyst resume, computing and printing `precision@10`.
+1. **`tests/test_cors.py`** (new, TDD Red): verifies `OPTIONS` preflight and `GET /stats` allow `http://127.0.0.1:3000` and `https://my-app.vercel.app`, and reject `https://evil.example.com`.
+2. **`src/config.py`** & **`.env.example`**: add `CORS_ORIGINS` (default `http://127.0.0.1:3000`) and `CORS_ORIGIN_REGEX` (default `^https://.*\.vercel\.app$`).
+3. **`src/api/main.py`**: wire `CORSMiddleware` using `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`, explicit methods (`GET`, `POST`, `DELETE`, `OPTIONS`) and headers (`Authorization`, `Content-Type`).
+4. **`frontend/` scaffold**: run `npx create-next-app@latest frontend --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-npm --yes` and add `frontend/.env.example` (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8000`).
+5. **`frontend/tests/helpers.test.mjs`** (new, TDD Red): `node --test` tests for `buildQueryString`, `buildApplyUrl`, `formatUtcTimestamp`, `getMatchTone`, and `authHeader`.
+6. **`frontend/src/lib/`**: `constants.ts` (8 categories, job types), `helpers.ts` (pure TS/JS-compatible helpers tested by `node --test`), `auth.ts` (`localStorage` JWT helpers + auth change event), `api.ts` (typed fetch wrapper with Bearer header, `401` token clearing, and 2.5s cold-start callback), `types.ts` (API response types).
 
-## Unit 2: Live migration, end-to-end verification, evaluation & test report
-1. Run `.\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py` twice against Postgres to verify idempotency.
-2. Run `.\.venv\Scripts\python.exe scripts/evaluate_matching.py` and capture the real `precision@10` result.
-3. Start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` in one command and verify:
-   - `GET /match` with a temporary signed-in user + skills (show ranked jobs with `match_pct`, `matched_skills`, `missing_skills`, `apply_url`)
-   - `GET /jobs/{id}` (`200`) and `GET /search?q=analyst&category=data_analytics&location=Bengaluru` (`200`)
-   - `GET /go/{job_id}` (`302` redirect to `raw_jobs.url`) + DB query confirming row inserted in `apply_clicks`
-   - `GET /analytics/applies` (`200`, showing `most_applied_jobs`, `applies_per_category`, `applies_per_day`)
-   - Clean up the temporary smoke-test user and stop the server cleanly. (Leave the smoke `apply_clicks` row or report its exact cleanup — let's remove the synthetic smoke user/clicks in `finally:` *after* printing the live query + `/analytics/applies` output, so analytics stay clean.)
-4. Run bare `.\.venv\Scripts\pytest.exe -v`, check for `localhost`, and write `guide-docs/build/test-report.md` quoting every real output (red, green, eval, live API & DB outputs).
+## Unit 2: All 8 Next.js pages, build verification & Vercel deployment
+1. **`frontend/src/app/globals.css`** & **`layout.tsx`**: clean light editorial/product theme (`Inter` font, off-white canvas, white cards, slate ink, deep teal accent).
+2. **Shared UI components (`frontend/src/components/`)**: `Navbar.tsx`, `ColdStartBanner.tsx`, `MatchBadge.tsx`, `SkillChips.tsx`, `FilterBar.tsx`.
+3. **All 8 App Router pages (`frontend/src/app/`)**:
+   - `/` (`page.tsx`) — landing page with live `/stats` summary & `last_ingest_at`
+   - `/login` (`login/page.tsx`)
+   - `/signup` (`signup/page.tsx`)
+   - `/upload` (`upload/page.tsx`) — PDF upload + 10/30-day retention selector + blank-PDF hint
+   - `/for-you` (`for-you/page.tsx`) — `/match` feed + category/location/job_type filters + `last_ingest_at`
+   - `/jobs/[id]` (`jobs/[id]/page.tsx`) — full job detail + Apply button (`<a target="_blank" rel="noopener noreferrer">` → `/go/[id]`)
+   - `/search` (`search/page.tsx`) — public keyword search + filters
+   - `/profile` (`profile/page.tsx`) — skills, filename, expiry date, **Delete now** button
+4. Run `node --test frontend/tests/helpers.test.mjs`, `npm run build` inside `frontend/`, and bare `.\.venv\Scripts\pytest.exe -v`.
+5. Update `README.md` with the frontend local run section (and Vercel URL once deployed). Write `guide-docs/build/test-report.md` quoting every real red/green/build output.
+6. Stop so the student can push Phases 7–11 to GitHub (setting `JWT_SECRET` on Render) and deploy `frontend/` on Vercel with Root Directory = `frontend` and `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`, then verify the live Vercel URL end to end before Finish.
 
 ## What we will NOT do
-- Do not add `scikit-learn` or other heavy ML libraries.
-- Do not touch existing Phase 0–9 test files (`tests/test_api.py`, etc.).
-- Do not build Streamlit v2 pages, email alerts, or resume OCR (later phases).
-- Do not log resume text, tokens, passwords, or secrets; never use `localhost`.
+- Do not add secrets (`JWT_SECRET`, `DATABASE_URL`, `RAPIDAPI_KEY`) to `frontend/`.
+- Do not use wildcard CORS `*` or `localhost`.
+- Do not push to GitHub or touch existing Phase 0–10 backend test files unless asked.
+- Do not add extra features beyond the 8 required pages (e.g., no saved-jobs list, email alerts, or dark-mode toggle).

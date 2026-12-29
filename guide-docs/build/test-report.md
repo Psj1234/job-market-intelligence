@@ -1,100 +1,82 @@
-# Test Report — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
+# Test Report — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
 
-## 1. TDD Red (before implementation)
+## 1. Backend CORS — TDD Red & Green
 
-Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
-
+### Red (`.\.venv\Scripts\pytest.exe`, exit code `1`)
 ```text
-============================= test session starts =============================
-platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
-rootdir: D:\vs\projects\job-market-intelligence
-plugins: anyio-4.16.0
-collected 59 items / 1 error
+tests\test_cors.py F                                                     [ 25%]
+>           assert local_preflight.status_code == 200
+E           assert 405 == 200
+E            +  where 405 = <Response [405 Method Not Allowed]>.status_code
 
-=================================== ERRORS ====================================
-____________ ERROR collecting tests/test_matching_and_tracking.py _____________
-ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_matching_and_tracking.py'.
-Hint: make sure your test modules/packages have valid Python names.
-Traceback:
-C:\Users\SWAMI\AppData\Local\Programs\Python\Python314\Lib\importlib\__init__.py:88: in import_module
-    return _bootstrap._gcd_import(name[level:], package, level)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests\test_matching_and_tracking.py:7: in <module>
-    from scripts import evaluate_matching
-E   ImportError: cannot import name 'evaluate_matching' from 'scripts' (unknown location)
-============================== warnings summary ===============================
-.venv\Lib\site-packages\fastapi\testclient.py:1
-  D:\vs\projects\job-market-intelligence\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
-    from starlette.testclient import TestClient as TestClient  # noqa
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========================== short test summary info ===========================
-ERROR tests/test_matching_and_tracking.py
-!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
-======================== 1 warning, 1 error in 10.47s =========================
+tests\test_cors.py:33: AssertionError
+================== 1 failed, 66 passed, 1 warning in 15.13s ===================
 ```
 
-## 2. TDD Green (after implementation)
-
-Command: `.\.venv\Scripts\pytest.exe -v` (exit code `0`)
-
+### Green (`.\.venv\Scripts\pytest.exe -v`, exit code `0`)
 ```text
-tests/test_matching_and_tracking.py::test_score_job_match_full_partial_and_zero_skills PASSED [ 53%]
-tests/test_matching_and_tracking.py::test_rank_jobs_orders_descending_and_breaks_ties_with_text PASSED [ 54%]
-tests/test_matching_and_tracking.py::test_match_endpoint_returns_ranked_jobs_and_requires_auth PASSED [ 56%]
-tests/test_matching_and_tracking.py::test_job_detail_and_extended_search_filters PASSED [ 57%]
-tests/test_matching_and_tracking.py::test_go_logs_click_and_redirects_302_safely PASSED [ 59%]
-tests/test_matching_and_tracking.py::test_analytics_applies_returns_aggregates_without_pii PASSED [ 60%]
-tests/test_matching_and_tracking.py::test_apply_clicks_migration_and_offline_evaluation PASSED [ 62%]
+tests/test_cors.py::test_cors_allows_local_and_vercel_origins_and_blocks_unknown PASSED [ 25%]
 ...
-======================= 66 passed, 1 warning in 12.58s ========================
+======================== 67 passed, 1 warning in 9.04s ========================
 ```
 
-All 10 earlier test files were untouched (`git diff --name-only` returned empty).
+All 11 earlier backend test files were untouched (`git diff --name-only` returned empty).
 
-## 3. Offline Evaluation (`precision@10`)
+## 2. Frontend Helpers — TDD Red & Green
 
-Command: `.\.venv\Scripts\python.exe scripts/evaluate_matching.py` (exit code `0`)
+### Red (`node --test frontend/tests/helpers.test.mjs`, exit code `1`)
+```text
+# Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\\vs\\projects\\job-market-intelligence\\frontend\\src\\lib\\helpers.mjs' imported from D:\\vs\\projects\\job-market-intelligence\\frontend\\tests\\helpers.test.mjs
+# tests 1
+# pass 0
+# fail 1
+```
+
+### Green (`node --test frontend/tests/helpers.test.mjs`, exit code `0`)
+```text
+ok 1 - buildQueryString omits empty values and encodes parameters
+ok 2 - buildApplyUrl strips trailing slash and builds /go/{id}
+ok 3 - formatUtcTimestamp formats ISO dates in UTC and handles null
+ok 4 - getMatchTone returns accessible label and tone by match score
+ok 5 - authHeader returns Bearer header only when token exists
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# duration_ms 232.5298
+```
+
+## 3. Next.js Production Build (`npm --prefix frontend run build`, exit code `0`)
 
 ```text
-Dataset size: 20 hand-labelled jobs
-Hits@10: 10 / 10
-Precision@10: 1.00
-Top 10 job IDs: [2, 1, 7, 10, 9, 5, 3, 4, 8, 6]
+▲ Next.js 16.5.3 (Turbopack)
+✓ Compiled successfully in 2.3s
+  Running TypeScript ...
+  Finished TypeScript in 4.6s ...
+✓ Generating static pages using 11 workers (11/11) in 1561ms
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /for-you
+├   /jobs/[id]
+│ └ ◐ /jobs/[id]
+├ ○ /login
+├ ○ /profile
+├ ○ /search
+├ ○ /signup
+└ ○ /upload
 ```
 
-*(Note: this clean 20-posting benchmark separates data/BI roles from clearly unrelated categories; real-world `precision@10` on ambiguous adjacent roles will naturally be lower — a great next step is adding harder borderline cases.)*
+*(Note: initial build flagged `usePathname()` / `useParams()` outside `<Suspense>` under Next.js 16 Cache Components; wrapped `<Navbar />` and `JobDetailContent` in `<Suspense>` and rebuilt cleanly.)*
 
-## 4. Idempotent Migration (run twice)
+## 4. `localhost` Check
 
-Command: `.\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py; .\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py` (exit code `0`)
+Command: `git grep -n "localhost" -- src/ tests/ .env.example frontend/src frontend/tests frontend/.env.example` returned no matches (exit code `1`).
 
-```text
-Migration applied from 006_apply_clicks.sql.
-apply_clicks row count: 0
-Migration applied from 006_apply_clicks.sql.
-apply_clicks row count: 0
-```
+## 5. Pending Live Vercel Verification
 
-## 5. Live End-to-End API & Postgres Verification (`http://127.0.0.1:8000`)
-
-Command: `.\.venv\Scripts\python.exe verify_phase10.py` (exit code `0`; temporary smoke user and click cleaned up in `finally:`)
-
-```text
-MATCH_STATUS: 200
-  job_id=42 | 81.3% | Jr Data Analyst (data_analytics) | matched=['excel', 'power bi', 'python', 'sql'] | missing=[] | apply_url=/go/42
-  job_id=481 | 78.5% | Junior - Data Analyst| Thane (data_analytics) | matched=['excel', 'power bi', 'sql'] | missing=[] | apply_url=/go/481
-  job_id=498 | 77.6% | Data Analyst Intern | Remote Internship (data_analytics) | matched=['excel', 'power bi', 'sql'] | missing=[] | apply_url=/go/498
-  job_id=48 | 77.6% | Data Analyst Intern – Python & SQL (data_analytics) | matched=['python', 'sql'] | missing=[] | apply_url=/go/48
-  job_id=1141 | 76.3% | Data Analyst (data_analytics) | matched=['power bi', 'python', 'sql'] | missing=[] | apply_url=/go/1141
-JOB_DETAIL_STATUS: 200 TITLE: Jr Data Analyst
-SEARCH_FILTERED_STATUS: 200 COUNT: 3
-GO_STATUS: 302 LOCATION_HAS_HTTP: True
-DB_APPLY_CLICK: {'id': 1, 'job_id': 42, 'has_user_id': True}
-ANALYTICS_STATUS: 200
-ANALYTICS_BODY: {'most_applied_jobs': [{'job_id': 42, 'title': 'Jr Data Analyst', 'company': 'Heads Up For Tails', 'category': 'data_analytics', 'clicks': 1}], 'applies_per_category': [{'category': 'data_analytics', 'clicks': 1}], 'applies_per_day': [{'day': '2026-12-29', 'clicks': 1}]}
-```
-
-## 6. `localhost` Check
-
-Command: `git grep -n "localhost" -- src/ scripts/ sql/ tests/` returned no matches (exit code `1`).
+Waiting for:
+1. Pushing Phases 7–11 commits to GitHub and setting `JWT_SECRET` in Render environment variables.
+2. Deploying on Vercel with **Root Directory = `frontend`** and `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`.
+3. Confirming the public Vercel URL opens and completes: sign up → upload → "For you" feed with filters → job detail → Apply new tab → Delete now.

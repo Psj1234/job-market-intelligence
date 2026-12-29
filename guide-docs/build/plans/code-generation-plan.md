@@ -1,33 +1,23 @@
-# Code Generation Plan — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
+# Code Generation Plan — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
 
-Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
+Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green).
 
-## Unit 1: Migration, matching engine, endpoints & offline evaluation (TDD)
-- [x] **Step 1 (TDD — Red):** Create `tests/test_matching_and_tracking.py` testing:
-  - Pure-Python TF-IDF cosine similarity & `score_job_match()` (full overlap, partial overlap, zero-skill fallback, TF-IDF tie-breaking, sorted `matched_skills` / `missing_skills`)
-  - `GET /match` (ranked output, `apply_url` `/go/{job_id}`, optional `category`/`location`/`job_type`/`limit` filters, fallback when no `resumes` row exists, `401` without JWT)
-  - `GET /jobs/{id}` (`200` job detail and `404` when missing)
-  - Extended `GET /search` (`category`, `location`, `job_type` filters bound cleanly; backwards-compatible with `q`/`city`/`limit`)
-  - `GET /go/{job_id}` (`302` redirect with `follow_redirects=False`, inserts into `apply_clicks` with `user_id=None` or valid JWT `user_id`, `404` for missing job or unsafe non-`http(s)` URL)
-  - `GET /analytics/applies` (`most_applied_jobs`, `applies_per_category`, `applies_per_day`, zero user PII)
-  - `sql/006_apply_clicks.sql` schema assertions
-  - `scripts/evaluate_matching.py` computes `precision@10` on `tests/eval_resume_jobs.json`
-  Run `.\.venv\Scripts\pytest.exe` and quote the real failing output.
-- [x] **Step 2:** Add `apply_clicks` to `sql/001_schema.sql`; create idempotent `sql/006_apply_clicks.sql` and `scripts/migrate_apply_clicks.py`.
-- [x] **Step 3:** Add `get_optional_current_user` to `src/api/auth.py` (never raises `401` if Bearer token is absent or invalid).
-- [x] **Step 4:** Create `src/api/matching.py` with pure-Python TF-IDF cosine similarity, `score_job_match()`, `rank_jobs()`, Pydantic models, and SQL constants.
-- [x] **Step 5:** Update `src/api/main.py` adding `GET /match`, `GET /jobs/{job_id}`, optional `category`/`location`/`job_type` filters on `GET /search`, `GET /go/{job_id}`, and `GET /analytics/applies`.
-- [x] **Step 6:** Create hand-labelled `tests/eval_resume_jobs.json` (20 postings) and `scripts/evaluate_matching.py` computing and printing `precision@10`.
-- [x] **Step 7 (TDD — Green):** Run bare `.\.venv\Scripts\pytest.exe -v` and confirm all tests pass (Phase 0–9 test files untouched).
+## Unit 1: FastAPI CORS + Next.js scaffold & shared helpers (TDD)
+- [x] **Step 1 (TDD — Red, backend):** Create `tests/test_cors.py` testing preflight `OPTIONS` / `GET /stats` allow `http://127.0.0.1:3000` and `https://my-app.vercel.app`, and disallow `https://evil.example.com`. Run bare `.\.venv\Scripts\pytest.exe` and quote the real failing output.
+- [x] **Step 2:** Add `CORS_ORIGINS` and `CORS_ORIGIN_REGEX` to `.env.example` and `src/config.py`, and add `CORSMiddleware` to `src/api/main.py` (no wildcard `*`).
+- [x] **Step 3 (TDD — Green, backend):** Re-run bare `.\.venv\Scripts\pytest.exe -v` and confirm all backend tests pass.
+- [x] **Step 4:** Scaffold `frontend/` with `npx create-next-app@latest frontend --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-npm --yes` and add `frontend/.env.example` (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8000`).
+- [x] **Step 5 (TDD — Red, frontend):** Create `frontend/tests/helpers.test.mjs` testing `buildQueryString`, `buildApplyUrl`, `formatUtcTimestamp`, `getMatchTone`, and `authHeader`. Run `node --test frontend/tests/helpers.test.mjs` and quote the real failing output.
+- [x] **Step 6:** Read `modern-web-guidance` skill (per instructions for HTML/CSS/client JS), then implement `frontend/src/lib/` (`constants.ts`, `helpers.mjs`/`helpers.ts`, `types.ts`, `auth.ts`, `api.ts`). Re-run `node --test frontend/tests/helpers.test.mjs` (TDD — Green).
 
-## Unit 2: Live migration, evaluation, end-to-end verification & test report
-- [x] **Step 8:** Run `.\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py` **twice** against Postgres to verify idempotency.
-- [x] **Step 9:** Run `.\.venv\Scripts\python.exe scripts/evaluate_matching.py` to capture the real `precision@10` evaluation score.
-- [x] **Step 10:** Start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` in one command and verify `/match`, `/jobs/{id}`, extended `/search`, `/go/{job_id}` (`302` + `apply_clicks` DB row), and `/analytics/applies`, check `localhost` grep is empty, and write `guide-docs/build/test-report.md` quoting every real output.
+## Unit 2: UI components, all 8 pages, production build & deployment handoff
+- [x] **Step 7:** Update `frontend/src/app/globals.css` and `layout.tsx` (clean light editorial/product theme, `Inter` font, off-white canvas, deep teal accent), and create shared components in `frontend/src/components/` (`Navbar.tsx`, `ColdStartBanner.tsx`, `MatchBadge.tsx`, `SkillChips.tsx`, `FilterBar.tsx`).
+- [x] **Step 8:** Build all 8 Next.js App Router pages: `/`, `/login`, `/signup`, `/upload`, `/for-you`, `/jobs/[id]`, `/search`, and `/profile`.
+- [x] **Step 9:** Run `npm run build` in `frontend/`, re-run `node --test frontend/tests/helpers.test.mjs` and bare `.\.venv\Scripts\pytest.exe -v`, check for `localhost` references, and update `README.md` with frontend instructions.
+- [ ] **Step 10:** Write `guide-docs/build/test-report.md` quoting every real red/green/build output, then pause for pushing Phases 7–11 to GitHub (setting `JWT_SECRET` on Render) and deploying `frontend/` on Vercel (Root Directory = `frontend`, `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`) so we can verify the live Vercel URL end to end before Finish.
 
 ## Success criteria mapped to steps
-1. `/match` returns ranked jobs with match % and missing skills → **Step 7, Step 10**
-2. `/go/{id}` logs a row in `apply_clicks` and returns a 302 to the job url → **Step 7, Step 10**
-3. `/analytics/applies` shows most-applied jobs and per-category counts → **Step 7, Step 10**
-4. Evaluation number is in the test report, and `pytest` passes → **Step 7, Step 9, Step 10**
-5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 7, Step 10**
+1. Public Vercel URL opens; sign up → upload → "For you" feed → job detail → Apply opens source link in a new tab → **Step 8, Step 9, Step 10**
+2. Filters change the feed; Delete now asks for a new resume → **Step 8, Step 10**
+3. Backend `pytest` still passes → **Step 3, Step 9**
+4. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 3, Step 5, Step 6, Step 10**

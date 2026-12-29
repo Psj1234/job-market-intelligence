@@ -1,22 +1,22 @@
-# G.U.I.D.E. State — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
+# G.U.I.D.E. State — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
 
-- **Current phase:** v2, Phase 4 of 7 (project phase 10) — Skill-overlap + TF-IDF matching engine, `/match`, `/jobs/{id}`, extended `/search` filters, `/go/{job_id}` tracking redirect, `/analytics/applies`, and precision@10 evaluation
-- **Current stage:** 7. Finish (Deploy) — complete, committed with `phase 10: matching engine and apply-click tracking`
-- **Next stage:** Phase 11 (v2, Phase 5) when started by the student
+- **Current phase:** v2, Phase 5 of 7 (project phase 11) — Next.js App Router frontend in `frontend/` (auth, upload, for-you, job detail, search, profile), FastAPI CORS, and Vercel deployment
+- **Current stage:** 6. Code and test run (Build) — code, tests (`67` pytest + `5` node tests), and production build complete; waiting for GitHub push, Render `JWT_SECRET`, and Vercel deploy URL
+- **Next stage:** 7. Finish (Deploy) — verify live Vercel URL end to end, update README with live link, audit retrospective, and commit when requested
 
 ## Stages completed
-- [x] 1. Start (2026-12-29T17:56:17Z) — repo checked at `5696b83`, Phase 9 archived to `guide-history/phase-9/`
-- [x] 2. Requirements (Discover) — approved (2026-12-29T18:18:49Z)
+- [x] 1. Start (2026-12-29T18:58:51Z) — repo checked at `8a4fcf3`, Phase 10 archived to `guide-history/phase-10/`
+- [x] 2. Requirements (Discover) — approved (2026-12-29T19:06:11Z)
 - [x] 3. User stories (not requested for this phase)
-- [x] 4. Execution plan (Discover) — approved (2026-12-29T18:19:27Z)
-- [x] 5. Code generation plan (Build) — approved (2026-12-29T18:22:07Z)
-- [x] 6. Code and test run (Build) — all 10 steps done, `66` tests passing, `Precision@10: 1.00`, live `/match` + `/go` + `/analytics` verified
-- [x] 7. Finish (Deploy) — audit entry with two-line retrospective written (2026-12-29T18:42:03Z)
+- [x] 4. Execution plan (Discover) — approved (2026-12-29T19:06:50Z)
+- [x] 5. Code generation plan (Build) — approved (2026-12-29T19:07:38Z)
+- [ ] 6. Code and test run (Build) — Steps 1–9 done (`67 passed`, `5/5` node tests, `next build` green); waiting for Vercel deploy & live check
+- [ ] 7. Finish (Deploy)
 
 ## Decisions recorded
-- Q1: A (pure-Python stdlib TF-IDF cosine)
-- Q2: A (`0.70 * skill_overlap + 0.30 * tfidf_cosine`, `1.00 * tfidf_cosine` when job has `0` skills)
-- Q3: A (optional Bearer token on `GET /go/{job_id}`: records `user_id` if valid, else `NULL`)
-- Q4: A (`GET /analytics/applies` is public read-only aggregates)
-- Q5: A (committed `tests/eval_resume_jobs.json` + `scripts/evaluate_matching.py` reporting `precision@10`)
-- Q6: A (`sql/001_schema.sql` + `sql/006_apply_clicks.sql` + `scripts/migrate_apply_clicks.py`)
+- Q1: A (`localStorage` + `Authorization: Bearer` helper)
+- Q2: A (`CORS_ORIGINS` env defaulting to `http://127.0.0.1:3000` + `CORS_ORIGIN_REGEX` defaulting to `^https://.*\.vercel\.app$`)
+- Q3: A (clean light editorial/product theme with deep teal accent and `Inter` font)
+- Q4: A (curated 8-category select + free-text location + `job_type` select)
+- Q5: A (`GET /stats` `last_ingest_at` + 2.5s Render cold-start banner)
+- Q6: A (`tests/test_cors.py` via `pytest` + `node --test` on `frontend/src/lib/` + `npm run build`)
