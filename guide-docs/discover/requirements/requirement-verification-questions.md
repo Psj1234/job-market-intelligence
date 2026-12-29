@@ -1,76 +1,76 @@
-# Requirement Verification Questions — Phase 9 (v2, Phase 3: Resume Upload, Retention & Daily Cleanup)
+# Requirement Verification Questions — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
 
 Please fill in `[Answer]:` under each question (e.g. `A`, `B`, or your own note).
 
 ## Assumptions I am making
-1. All four `/profile/*` endpoints require a valid JWT via `Depends(get_current_user)`; existing `/search`, `/skills`, `/stats`, and `/auth/*` endpoints stay unchanged.
-2. `resumes.user_id` has a `UNIQUE` constraint and `ON DELETE CASCADE` to `users(id)` so each user can have at most one resume row, enforced by the database.
-3. `POST /profile/resume` reads at most `5 MB + 1 byte` (5,242,880 bytes max) and rejects `retention_days` values other than `10` or `30` with HTTP `422`.
-4. Resume text, raw PDF bytes, and `DATABASE_URL` are never logged, printed, or returned by any endpoint.
-5. `pypdf` will be added to `requirements.txt` and installed into `.venv` to parse PDF text using the existing `extract_skills()` function in `src/transform/skills.py`.
-6. Tests will generate tiny valid in-memory PDFs (or patch the parser for error cases) and use `TestClient` with a mocked DB, while live verification uses `127.0.0.1:8000` (never `localhost`) and Postgres.
+1. Existing `/search?q=&city=&limit=` behaviour stays backwards-compatible; new `category`, `location`, and `job_type` filters are all optional (`location` acts like a broader location filter alongside existing `city`).
+2. `GET /match` uses the user's stored `user_skills` plus resume text when an unexpired `resumes` row exists (falling back to joined `user_skills` text after resume expiry/cleanup, so matching still works without raw PDF bytes!).
+3. `GET /match` caps `limit` at `100` (default `20`), requires JWT via `Depends(get_current_user)`, and returns `apply_url` pointing to `/go/{job_id}` alongside the job's metadata (`job_id`, `title`, `company`, `location`, `category`, `job_type`, `posted_at`, `match_pct`, `matched_skills`, `missing_skills`).
+4. `GET /go/{job_id}` validates the target URL starts with `http://` or `https://` before issuing the `302` redirect (preventing open-redirect / `javascript:` URLs) and returns `404` when the job or URL is missing.
+5. `GET /jobs/{id}` is public and returns full job detail (including `description`, `salary_min`, `salary_max`, `category`, `job_type`, `url`, `skills`), or `404` when not found.
+6. All tests mock the DB so `pytest` needs no live Postgres, and all local checks use `127.0.0.1:8000` (never `localhost`).
 
 ---
 
-## Q1. How strictly should we validate that an uploaded file is a PDF?
-- **A (Recommended):** Check all three: `.pdf` filename extension (or `application/pdf` content type), `%PDF-` header magic bytes (`400` if not a PDF), size `<= 5 MB` (`413` if too large), and catch `pypdf` parse errors (`400`). *(Recommended because checking magic bytes stops someone from renaming a `.txt` or `.exe` to `.pdf`, while clear `400`/`413` codes explain the failure.)*
-- **B:** Check `content_type == "application/pdf"` and size `<= 5 MB` only.
-- **C:** Check `.pdf` file extension and size `<= 5 MB` only.
-- **D:** Try parsing with `pypdf` without checking extension, content type, or magic bytes.
+## Q1. How should we implement TF-IDF cosine similarity?
+- **A (Recommended):** Pure-Python stdlib (`math`, `collections.Counter`, `re`) TF-IDF cosine in `src/api/matching.py`. *(Recommended because it adds zero heavy dependencies, keeps Render's free-tier build fast and memory low, and is easy for a student to read line by line.)*
+- **B:** Add `scikit-learn` and use `TfidfVectorizer` + `cosine_similarity`.
+- **C:** Simple Jaccard word overlap instead of TF-IDF cosine.
+- **D:** External embeddings API.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q2. On a resume re-upload, how should `user_skills` be updated?
-- **A (Recommended):** Replace the user's `user_skills` rows inside the same transaction (delete old rows for that user, insert skills extracted from the new PDF). *(Recommended because `user_skills` should accurately reflect the user's latest resume rather than keeping stale skills from an older upload.)*
-- **B:** Merge new skills into existing `user_skills` (`ON CONFLICT DO NOTHING`) and never remove old skills on re-upload.
-- **C:** Only update `user_skills` if the new PDF has more skills than before.
-- **D:** Leave `user_skills` untouched if rows already exist.
+## Q2. How should skill overlap and TF-IDF cosine be weighted into the 0–100 match %?
+- **A (Recommended):** `0.70 * skill_overlap + 0.30 * text_similarity` (scaled to `0–100`, rounded to 1 decimal). When a job has `0` listed skills, use `text_similarity` alone (`1.00 * text_similarity`) so valid roles aren't forced to a low cap. *(Recommended because concrete skill matches matter most to job seekers while text similarity breaks ties and rewards relevant descriptions.)*
+- **B:** `0.50 * skill_overlap + 0.50 * text_similarity`.
+- **C:** `0.80 * skill_overlap + 0.20 * text_similarity`.
+- **D:** Skill overlap only (ignore text similarity when skills exist).
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q3. What if a valid PDF contains zero recognisable skills from our 24-skill list?
-- **A (Recommended):** Still store the `resumes` row, replace `user_skills` with an empty set, and return `200` with `skills_count: 0` (no error). *(Recommended because a scanned PDF or non-tech resume is still a valid upload, and `GET /profile/resume` / `GET /profile/skills` clearly show `0` skills.)*
-- **B:** Reject the upload with `400 Bad Request` and do not store the resume.
-- **C:** Store the resume row but keep the user's previous `user_skills`.
-- **D:** Reject only if extracted PDF text is completely blank; accept non-blank PDFs with 0 skills.
-- **Other (please describe):**
-
-[Answer]: A, return a short message alongside 200 when the extracted text is blank (e.g. "no text found — it may be a scanned PDF"), so the user knows why skills are 0.
-
----
-
-## Q4. How should the daily cleanup workflow run?
-- **A (Recommended):** Add `scripts/cleanup_resumes.py` (executes `DELETE FROM resumes WHERE expires_at < NOW()` and prints the deleted row count) and run it from `.github/workflows/cleanup_resumes.yml` daily at `21:30 UTC` (`03:00 IST`, `cron: "30 21 * * *"`) plus `workflow_dispatch`. *(Recommended because a Python script is directly unit-testable, runnable locally without `psql`, and matches our existing `weekly_ingest.yml` pattern.)*
-- **B:** Run `psql "$DATABASE_URL" -c "DELETE FROM resumes WHERE expires_at < NOW();"` inline in the workflow.
-- **C:** Schedule at midnight UTC (`cron: "0 0 * * *"`) with an inline Python one-liner.
-- **D:** Run cleanup automatically inside `GET /profile/resume` instead of a GitHub Actions workflow.
+## Q3. Should `GET /go/{job_id}` optionally capture `user_id` if a valid Bearer token is sent?
+- **A (Recommended):** Yes — use an optional Bearer token dependency so logged-in API calls record `user_id`, while unauthenticated browser clicks still succeed (`user_id = NULL`) and `302`-redirect immediately. *(Recommended because plain `<a href="/go/123">` browser clicks don't attach custom headers, yet signed-in requests still get user attribution.)*
+- **B:** Always store `user_id = NULL` (ignore Authorization header).
+- **C:** Require authentication (`401` if no token is sent).
+- **D:** Pass `user_id` as a query parameter `?user_id=...`.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q5. What should `GET /profile/resume` return when a user has no active resume (never uploaded, deleted, or expired & cleaned up)?
-- **A (Recommended):** Return `404 Not Found` with `{"detail": "No resume on file. Upload a PDF resume."}`. *(Recommended because `404` is standard REST when a resource doesn't exist and matches the "new resume is needed" UX.)*
-- **B:** Return `200 OK` with `{"file_name": null, "uploaded_at": null, "expires_at": null, "skills_count": 0}`.
-- **C:** Return `204 No Content`.
-- **D:** Return `200 OK` with `{"status": "missing", "skills_count": <n>}`.
+## Q4. Should `GET /analytics/applies` be public or require authentication?
+- **A (Recommended):** Public read-only aggregate endpoint (matching `/skills` and `/stats`), returning only counts (`most_applied_jobs`, `applies_per_category`, `applies_per_day`) with no user emails or IDs. *(Recommended because dashboards and public portfolio demos can read aggregate click counts directly without leaking personal data.)*
+- **B:** Require JWT authentication (`Depends(get_current_user)`).
+- **C:** Require an admin flag on the `users` table (not yet built).
+- **D:** Expose only `applies_per_category` publicly.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q6. How should we structure the database migration for `resumes` and `user_skills`?
-- **A (Recommended):** Add both tables to `sql/001_schema.sql` **and** create idempotent `sql/005_resumes.sql` + `scripts/migrate_resumes.py`. *(Recommended because it keeps fresh installs complete via `001_schema.sql` and matches Phases 7 & 8's safe migration pattern for the live Neon DB.)*
-- **B:** Add both tables to `sql/001_schema.sql` only and re-run `scripts/setup_db.py`.
-- **C:** Create `sql/005_resumes.sql` only and apply manually in SQL Editor.
+## Q5. How should we build the hand-labelled evaluation for `precision@10`?
+- **A (Recommended):** Commit a small, reproducible hand-labelled dataset (`tests/eval_resume_jobs.json`, e.g. 20 realistic India job postings across categories labelled relevant `1` or not `0` for a data-analyst resume) plus `scripts/evaluate_matching.py` that computes and prints `precision@10` (and is checked in `pytest`). *(Recommended because it gives an honest, repeatable offline benchmark that never depends on shifting live API postings.)*
+- **B:** Query the live database, print top 10, and label them manually inside `test-report.md` only.
+- **C:** Generate random synthetic labels.
+- **D:** Skip the script and compute `precision@10` by hand in chat.
+- **Other (please describe):**
+
+[Answer]: A
+
+---
+
+## Q6. How should we create the `apply_clicks` table in Postgres?
+- **A (Recommended):** Add `CREATE TABLE IF NOT EXISTS apply_clicks (...)` (with `user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL`, `job_id BIGINT NOT NULL REFERENCES raw_jobs(id) ON DELETE CASCADE`, `clicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`) to `sql/001_schema.sql` **and** add idempotent `sql/006_apply_clicks.sql` + `scripts/migrate_apply_clicks.py`. *(Recommended because it matches the migration pattern from Phases 7–9 and keeps historical click analytics intact even if a user deletes their account.)*
+- **B:** Add `apply_clicks` to `sql/001_schema.sql` only and re-run `scripts/setup_db.py`.
+- **C:** Create `sql/006_apply_clicks.sql` only and apply manually in SQL Editor.
 - **D:** Introduce Alembic migrations now.
 - **Other (please describe):**
 

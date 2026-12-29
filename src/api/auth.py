@@ -140,3 +140,28 @@ def get_current_user(
         email=row["email"],
         created_at=row["created_at"],
     )
+
+
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_BEARER_SCHEME),
+    conn: Connection = Depends(get_db),
+) -> UserOut | None:
+    """Return the signed-in user when a valid Bearer token is present, else None."""
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        payload = decode_access_token(credentials.credentials)
+        sub = payload.get("sub")
+        user_id = int(sub) if sub is not None else None
+    except (jwt.PyJWTError, RuntimeError, ValueError, TypeError):
+        return None
+    if user_id is None:
+        return None
+    row = conn.execute(GET_USER_BY_ID_SQL, {"user_id": user_id}).mappings().first()
+    if row is None:
+        return None
+    return UserOut(
+        id=int(row["id"]),
+        email=row["email"],
+        created_at=row["created_at"],
+    )

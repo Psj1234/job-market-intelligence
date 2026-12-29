@@ -1,0 +1,26 @@
+{
+  "resume_skills": ["sql", "python", "power bi", "excel", "pandas", "statistics", "tableau", "data visualisation"],
+  "resume_text": "Data Analyst with 3 years experience in SQL, Python, Pandas, Power BI, Tableau, Excel, statistics, KPI dashboards, A/B testing, and stakeholder reporting.",
+  "jobs": [
+    {"job_id": 1, "title": "Senior Data Analyst", "category": "data_analytics", "description": "Build SQL pipelines, Power BI dashboards, Python analytics, and statistical reports.", "skills": ["sql", "python", "power bi", "statistics"], "relevant": 1},
+    {"job_id": 2, "title": "BI Analyst", "category": "data_analytics", "description": "Create Tableau and Power BI dashboards from SQL warehouses with Excel KPI reporting.", "skills": ["sql", "tableau", "power bi", "excel"], "relevant": 1},
+    {"job_id": 3, "title": "Business Analyst - Analytics", "category": "data_analytics", "description": "Analyse metrics using SQL, Excel, Python, and data visualisation for leadership.", "skills": ["sql", "excel", "python", "data visualisation"], "relevant": 1},
+    {"job_id": 4, "title": "Product Data Analyst", "category": "data_analytics", "description": "Run A/B testing, funnel statistics, SQL queries, and Tableau dashboards.", "skills": ["sql", "statistics", "tableau", "a/b testing"], "relevant": 1},
+    {"job_id": 5, "title": "Junior Data Analyst", "category": "data_analytics", "description": "Clean datasets with Pandas and Python, build Excel trackers and SQL extracts.", "skills": ["sql", "python", "pandas", "excel"], "relevant": 1},
+    {"job_id": 6, "title": "Analytics Engineer", "category": "data_analytics", "description": "Transform data using SQL, Python, dbt, and BI dashboards for analytics teams.", "skills": ["sql", "python", "dbt"], "relevant": 1},
+    {"job_id": 7, "title": "Reporting Analyst", "category": "data_analytics", "description": "Maintain weekly Power BI dashboards, SQL queries, and Excel financial reports.", "skills": ["sql", "power bi", "excel"], "relevant": 1},
+    {"job_id": 8, "title": "Data Scientist", "category": "data_analytics", "description": "Model churn with Python, Pandas, statistics, SQL, and scikit-learn.", "skills": ["python", "pandas", "statistics", "sql", "scikit-learn"], "relevant": 1},
+    {"job_id": 9, "title": "Marketing Data Analyst", "category": "data_analytics", "description": "Measure campaign ROI with SQL, Tableau, Excel, and Python.", "skills": ["sql", "tableau", "excel", "python"], "relevant": 1},
+    {"job_id": 10, "title": "Finance BI Analyst", "category": "finance", "description": "Automate forecasting dashboards using SQL, Power BI, and Excel.", "skills": ["sql", "power bi", "excel"], "relevant": 1},
+    {"job_id": 11, "title": "UI/UX Designer", "category": "design", "description": "Design Figma wireframes, mobile prototypes, and visual brand systems.", "skills": ["figma", "prototyping"], "relevant": 0},
+    {"job_id": 12, "title": "HR Executive", "category": "hr", "description": "Coordinate campus hiring, onboarding, payroll administration, and employee relations.", "skills": ["recruiting", "payroll"], "relevant": 0},
+    {"job_id": 13, "title": "Field Sales Executive", "category": "sales", "description": "Manage B2B territory leads, cold calling, client visits, and quota targets.", "skills": ["negotiation", "crm"], "relevant": 0},
+    {"job_id": 14, "title": "Social Media Manager", "category": "marketing", "description": "Plan Instagram reels, copywriting, influencer campaigns, and brand engagement.", "skills": ["copywriting", "seo"], "relevant": 0},
+    {"job_id": 15, "title": "Supply Chain Coordinator", "category": "operations", "description": "Schedule warehouse dispatches, vendor POs, and fleet logistics.", "skills": ["logistics", "inventory"], "relevant": 0},
+    {"job_id": 16, "title": "Backend Go Engineer", "category": "software_engineering", "description": "Develop distributed microservices in Go, Kubernetes, gRPC, and Docker.", "skills": ["go", "kubernetes", "docker"], "relevant": 0},
+    {"job_id": 17, "title": "Corporate Accountant", "category": "finance", "description": "Handle GST filings, statutory audits, Tally entries, and journal reconciliation.", "skills": ["accounting", "gst"], "relevant": 0},
+    {"job_id": 18, "title": "Graphic Designer", "category": "design", "description": "Produce Illustrator posters, Photoshop banners, and print packaging.", "skills": ["photoshop", "illustrator"], "relevant": 0},
+    {"job_id": 19, "title": "Talent Acquisition Specialist", "category": "hr", "description": "Source candidates on LinkedIn, screen resumes, and negotiate offers.", "skills": ["sourcing", "interviewing"], "relevant": 0},
+    {"job_id": 20, "title": "Content Writer", "category": "marketing", "description": "Draft SEO blog articles, email newsletters, and website landing copy.", "skills": ["content writing", "seo"], "relevant": 0}
+  ]
+}

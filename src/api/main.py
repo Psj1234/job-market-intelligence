@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -14,10 +15,29 @@ from src.api.auth import (
     UserOut,
     create_access_token,
     get_current_user,
+    get_optional_current_user,
     hash_password,
     verify_password,
 )
 from src.api.database import get_db, normalise_database_url  # noqa: F401
+from src.api.matching import (
+    APPLIES_PER_CATEGORY_SQL,
+    APPLIES_PER_DAY_SQL,
+    GET_JOB_DETAIL_SQL,
+    GET_JOB_URL_SQL,
+    GET_USER_RESUME_BYTES_SQL,
+    INSERT_APPLY_CLICK_SQL,
+    MATCH_JOBS_SQL_BASE,
+    MOST_APPLIED_JOBS_SQL,
+    ApplyAnalytics,
+    CategoryApplyCount,
+    DailyApplyCount,
+    JobDetail,
+    MatchedJob,
+    TopAppliedJob,
+    is_safe_http_url,
+    rank_jobs,
+)
 from src.api.resume import (
     ALLOWED_RETENTION_DAYS,
     DELETE_RESUME_SQL,
@@ -142,16 +162,28 @@ STATS_SQL = text(
 def search_jobs(
     q: str = Query(..., min_length=1, description="Keyword to search in title and description."),
     city: str | None = Query(default=None, description="Optional city/location filter."),
+    category: str | None = Query(default=None, description="Optional job category filter."),
+    location: str | None = Query(default=None, description="Optional location filter."),
+    job_type: str | None = Query(default=None, description="Optional employment type filter."),
     limit: int = Query(default=20, ge=1, le=100, description="Max results to return (1-100)."),
     conn: Connection = Depends(get_db),
 ) -> list[JobSearchResult]:
     params: dict[str, Any] = {"q": f"%{q.strip()}%", "limit": limit}
-    city_clause = ""
+    clauses: list[str] = []
     if city is not None and city.strip():
-        city_clause = "AND rj.location ILIKE :city"
+        clauses.append("AND rj.location ILIKE :city")
         params["city"] = f"%{city.strip()}%"
+    if category is not None and category.strip():
+        clauses.append("AND LOWER(rj.category) = LOWER(:category)")
+        params["category"] = category.strip()
+    if location is not None and location.strip():
+        clauses.append("AND rj.location ILIKE :location")
+        params["location"] = f"%{location.strip()}%"
+    if job_type is not None and job_type.strip():
+        clauses.append("AND rj.job_type ILIKE :job_type")
+        params["job_type"] = f"%{job_type.strip()}%"
 
-    query = text(SEARCH_SQL_BASE.format(city_clause=city_clause))
+    query = text(SEARCH_SQL_BASE.format(city_clause="\n    ".join(clauses)))
     rows = conn.execute(query, params).mappings().all()
 
     return [
@@ -355,3 +387,127 @@ def get_profile_skills(
         {"user_id": current_user.id},
     ).fetchall()
     return UserSkillsResponse(skills=[row[0] for row in rows])
+
+
+@app.get("/match", response_model=list[MatchedJob])
+def match_jobs(
+    category: str | None = Query(default=None, description="Optional job category filter."),
+    location: str | None = Query(default=None, description="Optional location filter."),
+    job_type: str | None = Query(default=None, description="Optional employment type filter."),
+    limit: int = Query(default=20, ge=1, le=100, description="Max ranked results (1-100)."),
+    current_user: UserOut = Depends(get_current_user),
+    conn: Connection = Depends(get_db),
+) -> list[MatchedJob]:
+    skill_rows = conn.execute(
+        GET_USER_SKILLS_SQL,
+        {"user_id": current_user.id},
+    ).fetchall()
+    user_skills = {row[0] for row in skill_rows}
+
+    resume_row = conn.execute(
+        GET_USER_RESUME_BYTES_SQL,
+        {"user_id": current_user.id},
+    ).mappings().first()
+    resume_text = ""
+    if resume_row is not None and resume_row.get("file_bytes"):
+        try:
+            resume_text = extract_pdf_text(bytes(resume_row["file_bytes"]))
+        except ValueError:
+            resume_text = ""
+
+    filters: list[str] = []
+    params: dict[str, Any] = {}
+    if category is not None and category.strip():
+        filters.append("AND LOWER(rj.category) = LOWER(:category)")
+        params["category"] = category.strip()
+    if location is not None and location.strip():
+        filters.append("AND rj.location ILIKE :location")
+        params["location"] = f"%{location.strip()}%"
+    if job_type is not None and job_type.strip():
+        filters.append("AND rj.job_type ILIKE :job_type")
+        params["job_type"] = f"%{job_type.strip()}%"
+
+    query = text(MATCH_JOBS_SQL_BASE.format(filters="\n    ".join(filters)))
+    job_rows = [dict(row) for row in conn.execute(query, params).mappings().all()]
+    ranked = rank_jobs(user_skills, resume_text, job_rows, limit=limit)
+    return [MatchedJob(**item) for item in ranked]
+
+
+@app.get("/jobs/{job_id}", response_model=JobDetail)
+def get_job_detail(
+    job_id: int,
+    conn: Connection = Depends(get_db),
+) -> JobDetail:
+    row = conn.execute(GET_JOB_DETAIL_SQL, {"job_id": job_id}).mappings().first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found.",
+        )
+
+    return JobDetail(
+        job_id=int(row["job_id"]),
+        title=row["title"],
+        company=row["company"],
+        location=row["location"],
+        description=row["description"],
+        salary_min=float(row["salary_min"]) if row["salary_min"] is not None else None,
+        salary_max=float(row["salary_max"]) if row["salary_max"] is not None else None,
+        category=row["category"],
+        job_type=row["job_type"],
+        posted_at=row["posted_at"],
+        url=row["url"],
+        skills=sorted(list(row["skills"] or [])),
+    )
+
+
+@app.get("/go/{job_id}")
+def track_apply_redirect(
+    job_id: int,
+    current_user: UserOut | None = Depends(get_optional_current_user),
+    conn: Connection = Depends(get_db),
+) -> RedirectResponse:
+    row = conn.execute(GET_JOB_URL_SQL, {"job_id": job_id}).mappings().first()
+    if row is None or not is_safe_http_url(row["url"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job apply link not found.",
+        )
+
+    conn.execute(
+        INSERT_APPLY_CLICK_SQL,
+        {
+            "job_id": job_id,
+            "user_id": current_user.id if current_user is not None else None,
+        },
+    )
+    conn.commit()
+    return RedirectResponse(url=row["url"], status_code=status.HTTP_302_FOUND)
+
+
+@app.get("/analytics/applies", response_model=ApplyAnalytics)
+def get_apply_analytics(conn: Connection = Depends(get_db)) -> ApplyAnalytics:
+    top_rows = conn.execute(MOST_APPLIED_JOBS_SQL).mappings().all()
+    cat_rows = conn.execute(APPLIES_PER_CATEGORY_SQL).mappings().all()
+    day_rows = conn.execute(APPLIES_PER_DAY_SQL).mappings().all()
+
+    return ApplyAnalytics(
+        most_applied_jobs=[
+            TopAppliedJob(
+                job_id=int(r["job_id"]),
+                title=r["title"],
+                company=r["company"],
+                category=r["category"],
+                clicks=int(r["clicks"]),
+            )
+            for r in top_rows
+        ],
+        applies_per_category=[
+            CategoryApplyCount(category=r["category"], clicks=int(r["clicks"]))
+            for r in cat_rows
+        ],
+        applies_per_day=[
+            DailyApplyCount(day=r["day"], clicks=int(r["clicks"]))
+            for r in day_rows
+        ],
+    )

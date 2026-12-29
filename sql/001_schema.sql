@@ -57,3 +57,10 @@ CREATE TABLE IF NOT EXISTS user_skills (
     skill TEXT NOT NULL,
     PRIMARY KEY (user_id, skill)
 );
+
+CREATE TABLE IF NOT EXISTS apply_clicks (
+    id BIGSERIAL PRIMARY KEY,
+    job_id BIGINT NOT NULL REFERENCES raw_jobs(id) ON DELETE CASCADE,
+    user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL,
+    clicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -1,25 +1,27 @@
-# Requirements — Phase 9 (v2, Phase 3: Resume Upload, Retention & Daily Cleanup)
+# Requirements — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
 
 ## Goal
-Let signed-in users upload a PDF resume, extract their skills into `user_skills` with the existing extractor, control a 10- or 30-day retention window, delete everything on demand, and automatically purge expired PDF bytes daily without removing extracted skills.
+Rank jobs against a signed-in user's skills and resume text, expose job detail and richer search filters, track outbound apply clicks, and report aggregate apply analytics plus an offline `precision@10` evaluation.
 
 ## Functional Requirements (each tested once)
 
-- **R1 — Schema & migration:** Add `resumes(id BIGSERIAL PRIMARY KEY, user_id BIGINT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE, file_name TEXT NOT NULL, file_bytes BYTEA NOT NULL, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ NOT NULL)` and `user_skills(user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, skill TEXT NOT NULL, PRIMARY KEY (user_id, skill))` to `sql/001_schema.sql`, plus idempotent `sql/005_resumes.sql` and `scripts/migrate_resumes.py`.
-  - *Test:* Migration SQL unit test checks both tables, `UNIQUE`, `BYTEA`, `ON DELETE CASCADE`, and primary key; live run applies `migrate_resumes.py` twice cleanly.
-- **R2 — `POST /profile/resume` (auth, multipart):** Accepts a PDF only (`extension` or `application/pdf` content type, `%PDF-` header bytes, valid `pypdf` parse — `400` otherwise), max `5 MB` (`413` if larger), and form field `retention_days` (`10` or `30`, default `10`, `422` otherwise). Extracts text with `pypdf`, matches skills with `src.transform.skills.extract_skills()`, upserts the single `resumes` row (`expires_at = NOW() + retention_days`), and **replaces** the user's `user_skills` in the same transaction. If extracted text is blank, still returns `200` with `skills_count: 0` and `"message": "No text found — it may be a scanned PDF."`.
-  - *Test:* `TestClient` tests cover valid upload (10-day default and 30-day), re-upload replacing skills/expiry, blank-text PDF message, non-PDF / bad magic bytes (`400`), corrupt PDF (`400`), >5 MB (`413`), invalid `retention_days` (`422`), and missing auth (`401`).
-- **R3 — `GET /profile/resume` (auth):** Returns metadata only (`file_name`, `uploaded_at`, `expires_at`, `skills_count`) — never `file_bytes`. Returns `404 Not Found` (`"No resume on file. Upload a PDF resume."`) when none exists.
-  - *Test:* `TestClient` tests verify metadata excludes `file_bytes` and returns `404` when missing or `401` without auth.
-- **R4 — `DELETE /profile/resume` (auth):** Deletes both the user's `resumes` row and `user_skills` rows inside one transaction and returns a message stating a new resume is needed.
-  - *Test:* `TestClient` test verifies both deletes run and message states a new resume is needed; live check verifies both tables emptied for the user.
-- **R5 — `GET /profile/skills` (auth):** Returns the user's sorted `skills` list from `user_skills` (still available even after the resume expires and is cleaned up).
-  - *Test:* `TestClient` test verifies skills returned with `200` even with no `resumes` row; `401` without auth.
-- **R6 — Daily cleanup (`scripts/cleanup_resumes.py` & `.github/workflows/cleanup_resumes.yml`):** Executes `DELETE FROM resumes WHERE expires_at < NOW()` (leaves `user_skills` untouched) and prints deleted row count. Scheduled daily at `21:30 UTC` (`03:00 IST`, `cron: "30 21 * * *"`) plus `workflow_dispatch`, using `secrets.DATABASE_URL`.
-  - *Test:* Unit test verifies SQL only deletes expired `resumes` (not `user_skills`) and workflow YAML contains schedule, `workflow_dispatch`, secret, and script; live DB test confirms an expired resume row is deleted while `user_skills` remains intact.
+- **R1 — `apply_clicks` table & migration:** Add `apply_clicks(id BIGSERIAL PRIMARY KEY, job_id BIGINT NOT NULL REFERENCES raw_jobs(id) ON DELETE CASCADE, user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL, clicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())` to `sql/001_schema.sql`, plus idempotent `sql/006_apply_clicks.sql` and `scripts/migrate_apply_clicks.py`.
+  - *Test:* Migration SQL unit test checks required columns, `NULL`, and FK actions; live run applies `migrate_apply_clicks.py` twice cleanly.
+- **R2 — Pure-Python matching engine (`src/api/matching.py`):** Compute `match_pct` (`0.0–100.0`) from `0.70 * skill_overlap + 0.30 * tfidf_cosine` (using stdlib `math`/`Counter`/`re`, and `1.00 * tfidf_cosine` when a job has `0` listed skills), returning sorted `matched_skills` and `missing_skills`.
+  - *Test:* Unit tests cover full overlap, partial overlap, zero-skill fallback, TF-IDF cosine tie-breaking, and missing/matched skill sets.
+- **R3 — `GET /match?category=&location=&job_type=&limit=` (auth):** Loads the user's `user_skills` (plus parsed text from their `resumes` row if still stored, else joined `user_skills`), filters `raw_jobs` optionally by `category`, `location`, and `job_type`, ranks jobs descending by `match_pct`, caps `limit` at `100` (default `20`), and returns job metadata, `match_pct`, `matched_skills`, `missing_skills`, and `apply_url` (`/go/{job_id}`).
+  - *Test:* `TestClient` tests cover ranked output, filters, fallback when no resume row exists, and `401` without JWT.
+- **R4 — `GET /jobs/{id}` & extended `GET /search` (public):** `GET /jobs/{id}` returns full job detail (including `description`, salary, `category`, `job_type`, `url`, `skills`) or `404`. `GET /search` adds optional `category`, `location`, and `job_type` filters without breaking existing `q`/`city`/`limit` calls.
+  - *Test:* `TestClient` tests cover `GET /jobs/{id}` (`200` and `404`) and `/search` filter binding.
+- **R5 — `GET /go/{job_id}` (optional auth):** Checks `raw_jobs.url` exists and starts with `http://` or `https://` (`404` otherwise), inserts a row into `apply_clicks` (with `user_id` if a valid Bearer token is sent, else `NULL`), and returns HTTP `302` redirecting to `raw_jobs.url`.
+  - *Test:* `TestClient` tests (`follow_redirects=False`) verify `302` `Location`, `apply_clicks` insert with `user_id=None` and with valid JWT, and `404` for missing job or unsafe URL.
+- **R6 — `GET /analytics/applies` (public):** Returns aggregate `most_applied_jobs`, `applies_per_category`, and `applies_per_day` with no user emails or IDs.
+  - *Test:* `TestClient` test verifies response shape and zero user PII fields; live run verifies counts after clicking `/go/{id}`.
+- **R7 — Offline evaluation (`tests/eval_resume_jobs.json` & `scripts/evaluate_matching.py`):** Evaluates 20 hand-labelled India job postings against a sample data-analyst resume and prints `precision@10`.
+  - *Test:* Unit test confirms evaluation runs and reports `precision@10` in `[0.0, 1.0]`.
 
 ## Guardrails (what must never happen)
-1. **Never return PDF bytes or log resume text / secrets:** Enforced by Pydantic metadata models (`ResumeMetadata`), never selecting `file_bytes` in `GET /profile/resume`, and zero logging of PDF text or `DATABASE_URL`.
-2. **Never leave `user_skills` deleted by scheduled cleanup:** Enforced by `cleanup_resumes.py` touching only `resumes WHERE expires_at < NOW()`.
-3. **Never allow unauthenticated `/profile/*` access:** Enforced by `Depends(get_current_user)` on all four endpoints.
-4. **Never break existing routes or use `localhost`:** Leave `/search`, `/skills`, `/stats`, and `/auth/*` untouched; always use `127.0.0.1`.
+1. **No open redirects:** `/go/{job_id}` only redirects to `http://` or `https://` URLs loaded from `raw_jobs`.
+2. **No PII in analytics:** `/analytics/applies` returns aggregate counts only (never user emails or `user_id`).
+3. **Never break existing routes or require heavy ML deps:** Pure-Python TF-IDF only; keep `/skills`, `/stats`, `/auth/*`, `/profile/*`, and all 59 prior tests passing.
+4. **Never log resume text, tokens, or secrets; always use `127.0.0.1`.**

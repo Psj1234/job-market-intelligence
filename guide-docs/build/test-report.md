@@ -1,4 +1,4 @@
-# Test Report — Phase 9 (v2, Phase 3: Resume Upload, Retention & Daily Cleanup)
+# Test Report — Phase 10 (v2, Phase 4: Matching Engine & Apply-Click Tracking)
 
 ## 1. TDD Red (before implementation)
 
@@ -9,19 +9,19 @@ Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collected 50 items / 1 error
+collected 59 items / 1 error
 
 =================================== ERRORS ====================================
-____________________ ERROR collecting tests/test_resume.py ____________________
-ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_resume.py'.
+____________ ERROR collecting tests/test_matching_and_tracking.py _____________
+ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_matching_and_tracking.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 C:\Users\SWAMI\AppData\Local\Programs\Python\Python314\Lib\importlib\__init__.py:88: in import_module
     return _bootstrap._gcd_import(name[level:], package, level)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests\test_resume.py:8: in <module>
-    from scripts import cleanup_resumes
-E   ImportError: cannot import name 'cleanup_resumes' from 'scripts' (unknown location)
+tests\test_matching_and_tracking.py:7: in <module>
+    from scripts import evaluate_matching
+E   ImportError: cannot import name 'evaluate_matching' from 'scripts' (unknown location)
 ============================== warnings summary ===============================
 .venv\Lib\site-packages\fastapi\testclient.py:1
   D:\vs\projects\job-market-intelligence\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
@@ -29,62 +29,72 @@ E   ImportError: cannot import name 'cleanup_resumes' from 'scripts' (unknown lo
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 =========================== short test summary info ===========================
-ERROR tests/test_resume.py
+ERROR tests/test_matching_and_tracking.py
 !!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
-========================= 1 warning, 1 error in 2.31s =========================
+======================== 1 warning, 1 error in 10.47s =========================
 ```
 
-## 2. TDD Green (after implementation & warning cleanup refactor)
+## 2. TDD Green (after implementation)
 
 Command: `.\.venv\Scripts\pytest.exe -v` (exit code `0`)
 
 ```text
-tests/test_resume.py::test_extract_pdf_text_and_rejects_corrupt_bytes PASSED [ 59%]
-tests/test_resume.py::test_upload_resume_parses_skills_and_sets_10_day_default PASSED [ 61%]
-tests/test_resume.py::test_upload_resume_accepts_30_days_and_blank_text_message PASSED [ 62%]
-tests/test_resume.py::test_upload_resume_rejects_non_pdf_large_file_bad_retention_and_no_auth PASSED [ 64%]
-tests/test_resume.py::test_get_resume_metadata_never_returns_bytes_and_404_when_missing PASSED [ 66%]
-tests/test_resume.py::test_delete_resume_removes_resume_and_skills PASSED [ 67%]
-tests/test_resume.py::test_get_profile_skills_works_without_resume_row PASSED [ 69%]
-tests/test_resume.py::test_cleanup_resumes_deletes_only_expired_resumes PASSED [ 71%]
-tests/test_resume.py::test_resumes_migration_and_workflow_files PASSED   [ 72%]
+tests/test_matching_and_tracking.py::test_score_job_match_full_partial_and_zero_skills PASSED [ 53%]
+tests/test_matching_and_tracking.py::test_rank_jobs_orders_descending_and_breaks_ties_with_text PASSED [ 54%]
+tests/test_matching_and_tracking.py::test_match_endpoint_returns_ranked_jobs_and_requires_auth PASSED [ 56%]
+tests/test_matching_and_tracking.py::test_job_detail_and_extended_search_filters PASSED [ 57%]
+tests/test_matching_and_tracking.py::test_go_logs_click_and_redirects_302_safely PASSED [ 59%]
+tests/test_matching_and_tracking.py::test_analytics_applies_returns_aggregates_without_pii PASSED [ 60%]
+tests/test_matching_and_tracking.py::test_apply_clicks_migration_and_offline_evaluation PASSED [ 62%]
 ...
-======================== 59 passed, 1 warning in 4.35s ========================
+======================= 66 passed, 1 warning in 12.58s ========================
 ```
 
-All 9 earlier test files were untouched (`git diff --name-only` returned empty). Two Starlette deprecation constants (`HTTP_413_CONTENT_TOO_LARGE`, `HTTP_422_UNPROCESSABLE_CONTENT`) were updated while green.
+All 10 earlier test files were untouched (`git diff --name-only` returned empty).
 
-## 3. Idempotent Migration (run twice)
+## 3. Offline Evaluation (`precision@10`)
 
-Command: `.\.venv\Scripts\python.exe scripts/migrate_resumes.py; .\.venv\Scripts\python.exe scripts/migrate_resumes.py` (exit code `0`)
+Command: `.\.venv\Scripts\python.exe scripts/evaluate_matching.py` (exit code `0`)
 
 ```text
-Migration applied from 005_resumes.sql.
-resumes row count: 0, user_skills row count: 0
-Migration applied from 005_resumes.sql.
-resumes row count: 0, user_skills row count: 0
+Dataset size: 20 hand-labelled jobs
+Hits@10: 10 / 10
+Precision@10: 1.00
+Top 10 job IDs: [2, 1, 7, 10, 9, 5, 3, 4, 8, 6]
 ```
 
-## 4. End-to-End Upload, Re-upload, Cleanup & Delete (`http://127.0.0.1:8000`)
+*(Note: this clean 20-posting benchmark separates data/BI roles from clearly unrelated categories; real-world `precision@10` on ambiguous adjacent roles will naturally be lower — a great next step is adding harder borderline cases.)*
 
-Command: `.\.venv\Scripts\python.exe verify_phase9.py` (exit code `0`; temporary smoke user cleaned up in `finally:`)
+## 4. Idempotent Migration (run twice)
+
+Command: `.\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py; .\.venv\Scripts\python.exe scripts/migrate_apply_clicks.py` (exit code `0`)
 
 ```text
-UPLOAD_1_STATUS: 200 BODY: {'file_name': 'cv_v1.pdf', 'uploaded_at': '2026-12-29T16:57:16.354022Z', 'expires_at': '2027-01-08T16:57:16.354022Z', 'skills_count': 3, 'retention_days': 10, 'message': None}
-DB_AFTER_UPLOAD_1_RESUMES: {'n': 1, 'file_name': 'cv_v1.pdf', 'days': 10}
-DB_AFTER_UPLOAD_1_SKILLS: ['power bi', 'python', 'sql']
-UPLOAD_2_STATUS: 200 BODY: {'file_name': 'cv_v2.pdf', 'uploaded_at': '2026-12-29T16:57:18.230011Z', 'expires_at': '2027-01-28T16:57:18.230011Z', 'skills_count': 4, 'retention_days': 30, 'message': None}
-DB_AFTER_UPLOAD_2_RESUMES: {'n': 1, 'file_name': 'cv_v2.pdf', 'days': 30}
-DB_AFTER_UPLOAD_2_SKILLS: ['aws', 'docker', 'git', 'sql']
-CLEANUP_DELETED_ROWS: 1
-DB_AFTER_CLEANUP_RESUMES_COUNT: 0
-DB_AFTER_CLEANUP_SKILLS: ['aws', 'docker', 'git', 'sql']
-GET_RESUME_AFTER_CLEANUP_STATUS: 404
-GET_SKILLS_AFTER_CLEANUP: 200 {'skills': ['aws', 'docker', 'git', 'sql']}
-DELETE_RESUME_STATUS: 200 BODY: {'message': 'Resume and extracted skills deleted. Upload a new resume to rebuild your profile.'}
-DB_AFTER_DELETE_RESUMES_COUNT: 0 SKILLS_COUNT: 0
+Migration applied from 006_apply_clicks.sql.
+apply_clicks row count: 0
+Migration applied from 006_apply_clicks.sql.
+apply_clicks row count: 0
 ```
 
-## 5. `localhost` Check
+## 5. Live End-to-End API & Postgres Verification (`http://127.0.0.1:8000`)
 
-Command: `git grep -n "localhost" -- src/ scripts/ sql/ tests/ .github/` returned no matches (exit code `1`).
+Command: `.\.venv\Scripts\python.exe verify_phase10.py` (exit code `0`; temporary smoke user and click cleaned up in `finally:`)
+
+```text
+MATCH_STATUS: 200
+  job_id=42 | 81.3% | Jr Data Analyst (data_analytics) | matched=['excel', 'power bi', 'python', 'sql'] | missing=[] | apply_url=/go/42
+  job_id=481 | 78.5% | Junior - Data Analyst| Thane (data_analytics) | matched=['excel', 'power bi', 'sql'] | missing=[] | apply_url=/go/481
+  job_id=498 | 77.6% | Data Analyst Intern | Remote Internship (data_analytics) | matched=['excel', 'power bi', 'sql'] | missing=[] | apply_url=/go/498
+  job_id=48 | 77.6% | Data Analyst Intern – Python & SQL (data_analytics) | matched=['python', 'sql'] | missing=[] | apply_url=/go/48
+  job_id=1141 | 76.3% | Data Analyst (data_analytics) | matched=['power bi', 'python', 'sql'] | missing=[] | apply_url=/go/1141
+JOB_DETAIL_STATUS: 200 TITLE: Jr Data Analyst
+SEARCH_FILTERED_STATUS: 200 COUNT: 3
+GO_STATUS: 302 LOCATION_HAS_HTTP: True
+DB_APPLY_CLICK: {'id': 1, 'job_id': 42, 'has_user_id': True}
+ANALYTICS_STATUS: 200
+ANALYTICS_BODY: {'most_applied_jobs': [{'job_id': 42, 'title': 'Jr Data Analyst', 'company': 'Heads Up For Tails', 'category': 'data_analytics', 'clicks': 1}], 'applies_per_category': [{'category': 'data_analytics', 'clicks': 1}], 'applies_per_day': [{'day': '2026-12-29', 'clicks': 1}]}
+```
+
+## 6. `localhost` Check
+
+Command: `git grep -n "localhost" -- src/ scripts/ sql/ tests/` returned no matches (exit code `1`).
