@@ -1,22 +1,22 @@
-# G.U.I.D.E. State — Phase 6 (Automation, Run Logging & Docs)
+# G.U.I.D.E. State — Phase 7 (v2, Phase 1: Two Sources & Categories)
 
-- **Current phase:** Phase 6 of 7 — Run logging, weekly GitHub Actions, README & resume bullets (FINAL PHASE)
-- **Current stage:** 7. Finish (Deploy) — complete; committing with student's message `phase 6: run logging, weekly workflow and README`
-- **Next stage:** All phases (0–6) complete!
+- **Current phase:** v2, Phase 1 of 7 (project phase 7) — Two-source ingestion (`jsearch` + `freehire`), categories, and cross-source dedupe
+- **Current stage:** 7. Finish (Deploy) — complete, committed with `phase 7: categories, job type, freehire source`
+- **Next stage:** Phase 8 (v2, Phase 2) when started by the student
 
 ## Stages completed
-- [x] 1. Start (2026-12-26T19:26:59Z) — Phase 5 notes archived to `guide-history/phase-5/`
-- [x] 2. Requirements (Discover) — approved (2026-12-26T19:33:41Z)
-- [x] 3. User stories — skipped (not requested for Phase 6)
-- [x] 4. Execution plan (Discover) — approved (2026-12-26T19:38:09Z)
-- [x] 5. Code generation plan (Build) — approved (2026-12-26T19:39:01Z)
-- [x] 6. Code and test run (Build) — Steps 1–11 complete (`35 passed in 2.30s`, 14 `ingest_runs` rows, 2 green GitHub Actions runs `52003834629` & `52004191976`, `raw_jobs=337`, `job_skills=1162`, `dup_source_ids=0`, `dup_urls=0`)
-- [x] 7. Finish (Deploy) — `README.md` & `RESUME_BULLETS.md` updated to verified `337`-posting snapshot; audit retrospective and state updated; ready for key check and commit (2026-12-27T06:19:35Z)
+- [x] 1. Start (2026-12-29T07:21:30Z) — Phase 6 notes archived to `guide-history/phase-6/`
+- [x] 2. Requirements (Discover) — approved (2026-12-29T07:50:49Z)
+- [x] 3. User stories (not requested for this phase)
+- [x] 4. Execution plan (Discover) — approved (2026-12-29T08:12:06Z)
+- [x] 5. Code generation plan (Build) — approved (2026-12-29T08:26:44Z)
+- [x] 6. Code and test run (Build) — all 10 steps done, `42` tests passing, live migration & `freehire` ingest verified
+- [x] 7. Finish (Deploy) — audit entry with two-line retrospective written (2026-12-29T12:22:29Z)
 
 ## Decisions recorded
-- Q1: A (add `CREATE TABLE IF NOT EXISTS ingest_runs (...)` to `sql/001_schema.sql`)
-- Q2: A (log one row per query in `run_ingest.py` and one row per run in `run_skills.py`, including failed status with secret-free error)
-- Q3: A (add `normalise_database_url()` in `src/config.py`)
-- Q4: A (show `"Last successful pipeline run: ..."` caption under dashboard title, cached 1h, outside `VIEW_QUERIES`)
-- Q5: A (`.github/workflows/weekly_ingest.yml` on `30 20 * * 0` + `workflow_dispatch`, Python `3.12`, running setup → ingest `--pages 5` → skills → views → checks)
-- Q6: A (create `docs/README.md` listing screenshots to capture; avoid broken image links)
+- Q1: A (cap `freehire` at `100` rows per category by default)
+- Q2: A (use `cities[0]` fallback `location`; strip HTML tags from `freehire` `description`)
+- Q3: A (`normalise_skill(raw)` alias map in `src/transform/skills.py`; insert normalised skills with `ON CONFLICT DO NOTHING`)
+- Q4: A (cross-source dedupe by normalised URL or normalised `(title, company, location)`; keep existing row and merge new skills)
+- Q5: A (rotate 2 JSearch categories/week via ISO week with `--pages 2`; run `freehire` for all 8 categories weekly)
+- Q6: A (add `job_type TEXT` to `sql/001_schema.sql` + idempotent `sql/003_v2_categories.sql` / `scripts/migrate_v2.py`)

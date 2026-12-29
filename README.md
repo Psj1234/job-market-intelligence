@@ -14,10 +14,9 @@ An end-to-end Python, SQL, Streamlit, and FastAPI data pipeline tracking data-ro
 
 ## Data Source & Licence
 
-- **Source:** [JSearch API](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch) on RapidAPI (aggregates Google for Jobs listings).
-- **Queries tracked:** `data analyst`, `data scientist`, `business analyst`, and `analytics engineer` (`"<keyword> jobs in India"`, country `in`).
-- **Quota:** Free plan allows `200` request credits/month (`1` credit per page of up to `10` jobs). Weekly ingestion runs use `--pages 5` per query (`~20` credits/run, `~80` credits/month).
-- **Licence / Terms:** Subject to RapidAPI's Terms of Service and each original job board's terms. Raw third-party posting text is stored privately for personal/educational analysis and is not redistributed as a public raw dataset.
+- **Source 1 — [JSearch API](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch) (RapidAPI):** Aggregates Google for Jobs listings. Free plan allows `200` request credits/month (`1` credit per page of up to `10` jobs); weekly runs rotate through 2 categories a week at `--pages 2` so usage stays within the free quota.
+- **Source 2 — [freehire.me](https://freehire.me/):** Public job search API (`GET https://freehire.me/api/v1/jobs/search`), no API key required, fetched across 8 categories (`data_analytics`, `software_engineering`, `marketing`, `sales`, `finance`, `hr`, `design`, `operations`). **Licence note:** `freehire`'s free tier is for **personal / non-commercial use**.
+- **Licence / Terms:** Subject to RapidAPI's Terms of Service, freehire's free-tier terms (personal / non-commercial use), and each original job board's terms. Raw third-party posting text is stored privately for personal/educational analysis and is not redistributed as a public raw dataset.
 
 ## Architecture
 

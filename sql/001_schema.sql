@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS raw_jobs (
     salary_min NUMERIC,
     salary_max NUMERIC,
     category TEXT,
+    job_type TEXT,
     posted_at TIMESTAMPTZ,
     url TEXT,
     fetched_at TIMESTAMPTZ DEFAULT NOW(),

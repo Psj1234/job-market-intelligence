@@ -28,6 +28,34 @@ SKILL_PATTERNS: dict[str, re.Pattern[str]] = {
     "git": re.compile(r"\bgit\b", re.IGNORECASE),
 }
 
+SKILL_ALIASES: dict[str, str] = {
+    "powerbi": "power bi",
+    "power bi": "power bi",
+    "sklearn": "scikit-learn",
+    "scikitlearn": "scikit-learn",
+    "scikit learn": "scikit-learn",
+    "data visualization": "data visualisation",
+    "data visualisation": "data visualisation",
+    "ab testing": "a/b testing",
+    "a b testing": "a/b testing",
+    "a/b testing": "a/b testing",
+    "machine learning": "machine learning",
+    "deep learning": "deep learning",
+    "ms excel": "excel",
+    "microsoft excel": "excel",
+}
+
+
+def normalise_skill(raw: str | None) -> str | None:
+    """Normalise an external skill slug into our shared lowercase vocabulary."""
+    if not raw or not isinstance(raw, str):
+        return None
+    cleaned = re.sub(r"[-_]+", " ", raw.strip().lower())
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned:
+        return None
+    return SKILL_ALIASES.get(cleaned, cleaned)
+
 
 def extract_skills(text: str | None) -> set[str]:
     """Return the set of canonical skill names matched in text."""

@@ -30,8 +30,14 @@ jobs:
       - name: Ensure database schema exists
         run: python scripts/setup_db.py
 
-      - name: Fetch job postings from JSearch
-        run: python -m src.ingest.run_ingest --pages 5
+      - name: Apply v2 category migration
+        run: python scripts/migrate_v2.py
+
+      - name: Fetch job postings from freehire across all categories
+        run: python -m src.ingest.freehire --limit-per-category 100
+
+      - name: Fetch rotating categories from JSearch
+        run: python -m src.ingest.run_ingest --rotate-weekly --pages 2
 
       - name: Extract skills into job_skills
         run: python -m src.transform.run_skills

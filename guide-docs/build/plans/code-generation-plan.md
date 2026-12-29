@@ -1,32 +1,32 @@
-# Code Generation Plan — Phase 6 (Automation, Run Logging & Docs)
+# Code Generation Plan — Phase 7 (v2, Phase 1: Two Sources & Categories)
 
 Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
 
-## Unit 1: Run logging, URL normalisation, dashboard line & workflow (TDD)
-- [x] **Step 1 (TDD — Red):** Create `tests/test_run_logging.py` testing:
-  - `src.config.normalise_database_url()` rewrites `postgres://` and `postgresql://` → `postgresql+psycopg2://`
-  - `sql/001_schema.sql` contains `CREATE TABLE IF NOT EXISTS ingest_runs` with all 9 columns (`id`, `started_at`, `finished_at`, `source`, `query`, `rows_fetched`, `rows_upserted`, `status`, `error`)
-  - `log_ingest_run()` in `src/ingest/run_ingest.py` inserts a run row cleanly (success and failure)
-  - `log_skills_run()` in `src/transform/run_skills.py` inserts a run row with `source="skills"` and `query="all_jobs"`
-  - `src/app/dashboard.py` defines `format_last_run()` handling `datetime` and `None` cleanly
-  - `.github/workflows/weekly_ingest.yml` defines `cron: "30 20 * * 0"`, `workflow_dispatch`, `secrets.DATABASE_URL`, `secrets.RAPIDAPI_KEY`, and all pipeline commands
+## Unit 1: Migration, categories, skill normalisation, dedupe & `freehire` client (TDD)
+- [x] **Step 1 (TDD — Red):** Create `tests/test_freehire_and_categories.py` testing:
+  - `CATEGORIES` has all 8 required categories (with `data_analytics` keeping the 4 original keywords)
+  - `get_weekly_jsearch_categories(iso_week)` returns 2 categories per week and covers all 8 across 4 weeks
+  - `normalise_skill(raw)` normalises aliases (`powerbi` → `power bi`, `data-analytics` → `data analytics`, `data-visualization` → `data visualisation`, `sklearn` → `scikit-learn`, `a-b-testing` → `a/b testing`, `google-sheets` → `google sheets`)
+  - `freehire.normalise_freehire(job)` maps `public_slug` → `source_job_id`, `cities[0]` fallback `location`, strips HTML from `description`, maps `category`, `posted_at`, `apply_url` → `url`, sets `source="freehire"`, and normalises `skills`
+  - `freehire.fetch_freehire_jobs(query, limit)` pages via `offset` until reaching `limit` or `meta.total`
+  - `dedupe.dedupe_key_url()` ignores query/fragment/trailing slash and skips `freehire.me/api/v1/go/` redirect URLs; `dedupe.dedupe_key_tcl()` normalises case/whitespace/punctuation
+  - `sql/003_v2_categories.sql` adds `job_type TEXT` and guards the backfill `UPDATE`
   Run `.\.venv\Scripts\pytest.exe` and record the real failing output.
-- [x] **Step 2:** Update `src/config.py` with `normalise_database_url()` applied to `DATABASE_URL`.
-- [x] **Step 3:** Update `sql/001_schema.sql` adding `CREATE TABLE IF NOT EXISTS ingest_runs (...)`.
-- [x] **Step 4:** Update `src/ingest/run_ingest.py` and `src/transform/run_skills.py` to log `started_at`, `finished_at`, `source`, `query`, `rows_fetched`, `rows_upserted`, `status`, and secret-free `error` into `ingest_runs` (re-raising on error so workflow fails on non-zero exit). *(Also upgraded `run_skills.py` to batched `execute_values` so remote runs finish in ~3.5s instead of minutes.)*
-- [x] **Step 5:** Update `src/app/dashboard.py` with cached `load_last_successful_run(database_url)` (outside `VIEW_QUERIES` so `tests/test_dashboard.py` remains untouched) and `format_last_run()` shown cleanly under the dashboard title.
-- [x] **Step 6:** Create `.github/workflows/weekly_ingest.yml` (Monday 02:00 IST = `30 20 * * 0` UTC + `workflow_dispatch`, Python `3.12`, secrets strictly from GitHub Repository Secrets, never printed).
-- [x] **Step 7 (TDD — Green):** Run `.\.venv\Scripts\pytest.exe -v` (confirm all tests pass, including untouched Phase 0–5 tests).
-- [x] **Step 8:** Run `scripts/setup_db.py` and `python -m src.transform.run_skills` locally (and on the configured remote DB, 0 API credits), then query `SELECT * FROM ingest_runs ORDER BY id;` and verify dashboard `AppTest` shows `"Last successful pipeline run:"`.
+- [x] **Step 2:** Create `src/ingest/categories.py` with the 8-category map and `get_weekly_jsearch_categories(iso_week)`.
+- [x] **Step 3:** Update `src/transform/skills.py` adding `SKILL_ALIASES` and `normalise_skill(raw)` (all 24 regex patterns untouched).
+- [x] **Step 4:** Create `src/ingest/dedupe.py` with pure URL / `(title, company, location)` key helpers and a batch-friendly existing-index lookup helper.
+- [x] **Step 5:** Create `src/ingest/freehire.py` implementing `strip_html()`, `fetch_freehire_jobs()`, `normalise_freehire()`, and CLI `run_freehire_ingest(limit_per_category=100)` with cross-source dedupe, skill merge, batched upserts, and `ingest_runs` logging.
+- [x] **Step 6:** Update `sql/001_schema.sql` (`job_type TEXT`), create `sql/003_v2_categories.sql` and `scripts/migrate_v2.py` (idempotent, guarded backfill).
+- [x] **Step 7:** Update `src/ingest/run_ingest.py` to support `--rotate-weekly` and `--categories`, set `category` from query group and `job_type` from `job_employment_type`, apply cross-source dedupe, and keep `jsearch.normalise()` backwards-compatible so `tests/test_jsearch.py` stays untouched.
+- [x] **Step 8 (TDD — Green):** Run `.\.venv\Scripts\pytest.exe -v` (confirm all tests pass, including untouched Phase 0–6 tests).
 
-## Unit 2: Documentation, live verification & GitHub Actions runs
-- [x] **Step 9:** Query fresh summary stats from Postgres (skills share, city counts, salary median, weekly span, total rows) so every finding and bullet uses **real numbers only**.
-- [x] **Step 10:** Write complete `README.md` (question, data source & licence, Mermaid architecture diagram, method, three findings with real numbers, limits, live links, how to run using `127.0.0.1`), `RESUME_BULLETS.md` (real numbers only), and `docs/README.md` (screenshots list).
-- [x] **Step 11:** Verified both live links (Streamlit HTTP `200`, Render `/docs` & `/stats` HTTP `200`), pushed workflow (`da67fa6`) + timeout-retry fix (`4bebf77`), verified **two green GitHub Actions runs** (`52003834629` and `52004191976`), verified `14` rows in `ingest_runs`, `raw_jobs=337`, `job_skills=1162`, `dup_source_ids=0`, `dup_urls=0`, and wrote final `guide-docs/build/test-report.md`.
+## Unit 2: Workflow, README, live migration & verification
+- [x] **Step 9:** Update `.github/workflows/weekly_ingest.yml` (`migrate_v2.py`, `freehire` for all 8 categories, rotated JSearch 2 categories × `--pages 2`, then skills/views/checks) and add `freehire`'s personal / non-commercial free-tier note to `README.md`.
+- [x] **Step 10:** Run `scripts/migrate_v2.py` **twice** against live Postgres (confirm idempotency & no employment types in `category`), run `python -m src.ingest.freehire --limit-per-category 100` (0 JSearch credits!), verify `source` counts, `COUNT(DISTINCT category)`, cross-source duplicate `(title, company, location)` check (`0`), re-run `scripts/run_views.py` and `scripts/check_data.py`, and write `guide-docs/build/test-report.md` quoting every real output.
 
 ## Success criteria mapped to steps
-1. After a local run, `ingest_runs` has rows — show query output → **Step 8**
-2. GitHub Actions workflow green on first run and second manual `workflow_dispatch` → **Step 11**
-3. README complete and both live links open → **Step 10, Step 11**
-4. `pytest` passes → **Step 7**
-5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 7, Step 11**
+1. `freehire` runs for ≥ 2 categories; `SELECT source, COUNT(*) FROM raw_jobs GROUP BY 1` shows both `jsearch` and `freehire` → **Step 10**
+2. `SELECT COUNT(DISTINCT category) FROM raw_jobs` ≥ 2; old rows have `job_type` set and no `FULLTIME` in `category` → **Step 10**
+3. Duplicate check finds `0` duplicate `(title, company, location)` pairs across sources → **Step 10**
+4. `pytest` passes → **Step 8**
+5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 8, Step 10**
