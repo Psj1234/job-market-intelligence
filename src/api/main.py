@@ -1,14 +1,23 @@
-from collections.abc import Generator
 from datetime import datetime
-from functools import lru_cache
 from typing import Any
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
-from src.config import DATABASE_URL as CONFIG_DATABASE_URL
+from src.api.auth import (
+    LoginRequest,
+    SignupRequest,
+    TokenResponse,
+    UserOut,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from src.api.database import get_db, normalise_database_url  # noqa: F401
 
 app = FastAPI(
     title="Job Market Intelligence API",
@@ -40,28 +49,21 @@ class MarketStats(BaseModel):
     last_ingest_at: datetime | None = None
 
 
-def normalise_database_url(url: str) -> str:
-    """Ensure SQLAlchemy uses the psycopg2 driver for Postgres URLs."""
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg2://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg2://" + url[len("postgresql://") :]
-    return url
+INSERT_USER_SQL = text(
+    """
+    INSERT INTO users (email, password_hash)
+    VALUES (:email, :password_hash)
+    RETURNING id, email, created_at;
+    """
+)
 
-
-@lru_cache(maxsize=1)
-def _get_engine() -> Any:
-    return create_engine(
-        normalise_database_url(CONFIG_DATABASE_URL),
-        pool_pre_ping=True,
-    )
-
-
-def get_db() -> Generator[Connection, None, None]:
-    """Yield a database connection per request (overridden in unit tests)."""
-    engine = _get_engine()
-    with engine.connect() as conn:
-        yield conn
+GET_USER_BY_EMAIL_SQL = text(
+    """
+    SELECT id, email, password_hash, created_at
+    FROM users
+    WHERE email = :email;
+    """
+)
 
 
 SEARCH_SQL_BASE = """
@@ -172,3 +174,45 @@ def get_stats(conn: Connection = Depends(get_db)) -> MarketStats:
         latest_posted_at=row["latest_posted_at"],
         last_ingest_at=row["last_ingest_at"],
     )
+
+
+@app.post("/auth/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def signup(payload: SignupRequest, conn: Connection = Depends(get_db)) -> UserOut:
+    pw_hash = hash_password(payload.password)
+    try:
+        row = conn.execute(
+            INSERT_USER_SQL,
+            {"email": payload.email, "password_hash": pw_hash},
+        ).mappings().one()
+        conn.commit()
+    except IntegrityError:
+        conn.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered.",
+        )
+
+    return UserOut(
+        id=int(row["id"]),
+        email=row["email"],
+        created_at=row["created_at"],
+    )
+
+
+@app.post("/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, conn: Connection = Depends(get_db)) -> TokenResponse:
+    row = conn.execute(GET_USER_BY_EMAIL_SQL, {"email": payload.email}).mappings().first()
+    if row is None or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = create_access_token(user_id=int(row["id"]))
+    return TokenResponse(access_token=token, token_type="bearer")
+
+
+@app.get("/auth/me", response_model=UserOut)
+def auth_me(current_user: UserOut = Depends(get_current_user)) -> UserOut:
+    return current_user

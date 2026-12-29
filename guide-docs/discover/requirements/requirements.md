@@ -1,16 +1,23 @@
-# Requirements — Phase 7 (v2, Phase 1: Two Sources & Categories)
+# Requirements — Phase 8 (v2, Phase 2: User Accounts & JWT Auth)
 
 ## Goal
-Expand `raw_jobs` with `job_type` (backfilled from old employment-type `category` values) and true job categories, add `freehire.me` as a second keyless source across 8 categories, dedupe across sources without losing salaries or skills, and rotate JSearch categories weekly to stay within 200 credits/month.
+Add user accounts to the FastAPI service so later phases can tie saved items or alerts to a signed-in person, while keeping existing market-data endpoints public.
 
-## Functional Requirements (with tests)
-- **R1. Schema migration & backfill (`sql/001_schema.sql`, `sql/003_v2_categories.sql`, `scripts/migrate_v2.py`):** Add `job_type TEXT` alongside `category TEXT`. Idempotent migration copies `category` → `job_type` only where `job_type IS NULL` and `category` is an employment type (`Full–time`, `FULLTIME`, `Contractor`, `Internship`, `Part-time`, `Full–time and Internship`, etc.), then sets `category = 'data_analytics'`. *Test:* run migration twice; old rows have `job_type` set and no `FULLTIME` / employment-type value remains in `category`.
-- **R2. Category map & weekly rotation (`src/ingest/categories.py`):** Define `CATEGORIES` for `data_analytics` (keeping the 4 original keywords), `software_engineering`, `marketing`, `sales`, `finance`, `hr`, `design`, and `operations`, plus `get_weekly_jsearch_categories(iso_week)` returning 2 categories per week (4-week cycle). *Test:* `tests/test_freehire_and_categories.py` checks all 8 categories and rotation cycling.
-- **R3. `freehire` client & skill normalisation (`src/ingest/freehire.py`, `src/transform/skills.py`):** Fetch `GET https://freehire.me/api/v1/jobs/search?q=<query>&countries=IN&limit=100&offset=<n>` (no auth, capped at 100/category by default, paging with `offset` up to `limit` or `meta.total`). Map `public_slug` → `source_job_id`, `cities[0]` (fallback `location`) → `location`, HTML-stripped `description`, `category`, `posted_at`, `apply_url` → `url`, `source="freehire"`. Normalise `skills` via `normalise_skill(raw)` (`powerbi` → `power bi`, `sklearn` → `scikit-learn`, `data-visualization`/`data-visualisation` → `data visualisation`, etc.) and insert into `job_skills` with `ON CONFLICT DO NOTHING`. *Test:* TDD unit tests on fake `freehire` JSON (mapping, HTML stripping, `cities[0]`, pagination, skill normalisation).
-- **R4. Cross-source dedupe & JSearch update (`src/ingest/jsearch.py`, `src/ingest/run_ingest.py`, `src/ingest/dedupe.py`):** JSearch sets `category` from query group and `job_type` from `job_employment_type`. Dedupe matches on normalised URL (when non-empty and not a redirect) or normalised `(title, company, location)` — keeping the existing row (preserving JSearch salary) and merging any new `freehire` skills into its `job_skills`. *Test:* TDD unit tests for dedupe matching + live SQL check showing `0` duplicate `(title, company, location)` pairs across sources.
-- **R5. Workflow & README:** Update `.github/workflows/weekly_ingest.yml` to run `migrate_v2.py`, `freehire` for all 8 categories (0 credits), and rotated JSearch (2 categories × `--pages 2`), plus `run_skills.py`, `run_views.py`, `check_data.py`. Note `freehire`'s personal / non-commercial free tier in `README.md`. *Test:* workflow YAML test + all existing 35 tests still pass.
+## Functional Requirements (each tested once)
 
-## Guardrails
-- **Non-breaking:** Keep existing API, dashboard, views, and all 35 v1 tests passing unchanged.
-- **Safe migration:** Guard `UPDATE` strictly to employment-type strings so re-running never corrupts real categories.
-- **Credit budget & secrets:** Weekly JSearch rotation stays well below 200 credits/month; never open/print/commit `.env` or `.env.local`.
+- **R1 — `users` table and migration:** Add `users(id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())` to `sql/001_schema.sql` and idempotent `sql/004_users.sql` applied by `scripts/migrate_users.py`.
+  - *Test:* Migration SQL check verifies `CREATE TABLE IF NOT EXISTS users` and required columns; live Postgres run applies `migrate_users.py` twice cleanly and confirms `SELECT email FROM users` works and `password_hash` is not the plain password.
+- **R2 — Password hashing & JWT helpers (`src/api/auth.py`):** Hash and verify passwords with `bcrypt` directly (`hash_password`, `verify_password`). Sign/decode HS256 JWTs with `PyJWT` using `JWT_SECRET` from `src/config.py` (added blank to `.env.example`), with claims `sub` (stringified `user.id`), `iat`, and `exp` = `iat + 24 hours`.
+  - *Test:* Unit tests verify hash != plain password, valid/wrong password checks, 24-hour expiry, and `RuntimeError` when `JWT_SECRET` is unset.
+- **R3 — `POST /auth/signup {email, password}`:** Trim and lowercase email with simple regex validation (`^[^@\s]+@[^@\s]+\.[^@\s]+$`); reject passwords shorter than 8 characters (`422`) and duplicate emails (`409 Conflict`). Return `201 Created` with `{id, email, created_at}`.
+  - *Test:* `TestClient` tests cover valid signup (`201`), duplicate email (`409`), short password (`422`), and invalid email (`422`), confirming `password_hash` is absent from responses.
+- **R4 — `POST /auth/login {email, password}`:** Verify password via `bcrypt`; return `{"access_token": "...", "token_type": "bearer"}` on success or `401 Unauthorized` on unknown email / wrong password.
+  - *Test:* `TestClient` tests cover valid login (`200` with bearer token) and wrong password / unknown email (`401`).
+- **R5 — `get_current_user` & `GET /auth/me`:** FastAPI dependency `get_current_user` reads `Authorization: Bearer <token>`, decodes the JWT, loads the user by `id`, and raises `401` if the header, token, expiry, or user is missing/invalid. `GET /auth/me` returns `{id, email, created_at}`.
+  - *Test:* `TestClient` tests cover valid token (`200`), missing token (`401`), and invalid/expired token (`401`); live `curl` verifies `signup → login → /auth/me` on `http://127.0.0.1:8000`.
+
+## Guardrails (what must never happen)
+1. **No auth on existing routes:** `/search`, `/skills`, and `/stats` remain public and untouched. Enforced by leaving their signatures without `Depends(get_current_user)` and keeping all 7 existing `tests/test_api.py` tests passing.
+2. **Never store, return, or log plain passwords, hashes, tokens, or `JWT_SECRET`:** Enforced by Pydantic response model `UserOut(id, email, created_at)`, bcrypt hashing before DB insert, and no auth-value logging or prints.
+3. **Never sign or verify with a blank or hardcoded secret:** Enforced by raising `RuntimeError("JWT_SECRET must be set in .env")` when `JWT_SECRET` is empty.
+4. **No `localhost`:** All commands and docs use `127.0.0.1`.

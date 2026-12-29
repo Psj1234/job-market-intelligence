@@ -19,3 +19,4 @@ def normalise_database_url(url: str) -> str:
 DATABASE_URL = normalise_database_url(os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL)
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY") or None
 JSEARCH_COUNTRY = os.getenv("JSEARCH_COUNTRY") or "in"
+JWT_SECRET = os.getenv("JWT_SECRET") or None
