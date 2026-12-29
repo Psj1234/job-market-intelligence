@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -18,6 +18,26 @@ from src.api.auth import (
     verify_password,
 )
 from src.api.database import get_db, normalise_database_url  # noqa: F401
+from src.api.resume import (
+    ALLOWED_RETENTION_DAYS,
+    DELETE_RESUME_SQL,
+    DELETE_USER_SKILLS_SQL,
+    GET_RESUME_METADATA_SQL,
+    GET_USER_SKILLS_SQL,
+    INSERT_USER_SKILL_SQL,
+    MAX_RESUME_BYTES,
+    SCANNED_PDF_MESSAGE,
+    UPSERT_RESUME_SQL,
+    DeleteResumeResponse,
+    ResumeMetadata,
+    ResumeUploadResponse,
+    UserSkillsResponse,
+    extract_pdf_text,
+    is_pdf_header,
+    is_pdf_upload,
+    sanitise_filename,
+)
+from src.transform.skills import extract_skills
 
 app = FastAPI(
     title="Job Market Intelligence API",
@@ -216,3 +236,122 @@ def login(payload: LoginRequest, conn: Connection = Depends(get_db)) -> TokenRes
 @app.get("/auth/me", response_model=UserOut)
 def auth_me(current_user: UserOut = Depends(get_current_user)) -> UserOut:
     return current_user
+
+
+@app.post("/profile/resume", response_model=ResumeUploadResponse)
+async def upload_resume(
+    file: UploadFile = File(...),
+    retention_days: int = Form(default=10),
+    current_user: UserOut = Depends(get_current_user),
+    conn: Connection = Depends(get_db),
+) -> ResumeUploadResponse:
+    if retention_days not in ALLOWED_RETENTION_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="retention_days must be 10 or 30.",
+        )
+
+    if not is_pdf_upload(file.filename, file.content_type):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF files are accepted.",
+        )
+
+    # Read at most MAX_RESUME_BYTES + 1 byte to enforce the 5 MB limit safely.
+    file_bytes = await file.read(MAX_RESUME_BYTES + 1)
+    if len(file_bytes) > MAX_RESUME_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Resume PDF exceeds the 5 MB limit.",
+        )
+    if not is_pdf_header(file_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is not a valid PDF.",
+        )
+
+    try:
+        pdf_text = extract_pdf_text(file_bytes)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not parse PDF file.",
+        )
+
+    matched_skills = sorted(extract_skills(pdf_text))
+    file_name = sanitise_filename(file.filename)
+
+    row = conn.execute(
+        UPSERT_RESUME_SQL,
+        {
+            "user_id": current_user.id,
+            "file_name": file_name,
+            "file_bytes": file_bytes,
+            "retention_days": retention_days,
+        },
+    ).mappings().one()
+    conn.execute(DELETE_USER_SKILLS_SQL, {"user_id": current_user.id})
+    for skill in matched_skills:
+        conn.execute(
+            INSERT_USER_SKILL_SQL,
+            {"user_id": current_user.id, "skill": skill},
+        )
+    conn.commit()
+
+    hint = SCANNED_PDF_MESSAGE if not pdf_text.strip() else None
+    return ResumeUploadResponse(
+        file_name=row["file_name"],
+        uploaded_at=row["uploaded_at"],
+        expires_at=row["expires_at"],
+        skills_count=len(matched_skills),
+        retention_days=retention_days,
+        message=hint,
+    )
+
+
+@app.get("/profile/resume", response_model=ResumeMetadata)
+def get_resume_metadata(
+    current_user: UserOut = Depends(get_current_user),
+    conn: Connection = Depends(get_db),
+) -> ResumeMetadata:
+    row = conn.execute(
+        GET_RESUME_METADATA_SQL,
+        {"user_id": current_user.id},
+    ).mappings().first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No resume on file. Upload a PDF resume.",
+        )
+
+    return ResumeMetadata(
+        file_name=row["file_name"],
+        uploaded_at=row["uploaded_at"],
+        expires_at=row["expires_at"],
+        skills_count=int(row["skills_count"]),
+    )
+
+
+@app.delete("/profile/resume", response_model=DeleteResumeResponse)
+def delete_resume(
+    current_user: UserOut = Depends(get_current_user),
+    conn: Connection = Depends(get_db),
+) -> DeleteResumeResponse:
+    conn.execute(DELETE_RESUME_SQL, {"user_id": current_user.id})
+    conn.execute(DELETE_USER_SKILLS_SQL, {"user_id": current_user.id})
+    conn.commit()
+    return DeleteResumeResponse(
+        message="Resume and extracted skills deleted. Upload a new resume to rebuild your profile."
+    )
+
+
+@app.get("/profile/skills", response_model=UserSkillsResponse)
+def get_profile_skills(
+    current_user: UserOut = Depends(get_current_user),
+    conn: Connection = Depends(get_db),
+) -> UserSkillsResponse:
+    rows = conn.execute(
+        GET_USER_SKILLS_SQL,
+        {"user_id": current_user.id},
+    ).fetchall()
+    return UserSkillsResponse(skills=[row[0] for row in rows])

@@ -1,4 +1,4 @@
-# Test Report — Phase 8 (v2, Phase 2: User Accounts & JWT Auth)
+# Test Report — Phase 9 (v2, Phase 3: Resume Upload, Retention & Daily Cleanup)
 
 ## 1. TDD Red (before implementation)
 
@@ -9,19 +9,19 @@ Command: `.\.venv\Scripts\pytest.exe` (exit code `1`)
 platform win32 -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
 rootdir: D:\vs\projects\job-market-intelligence
 plugins: anyio-4.16.0
-collected 42 items / 1 error
+collected 50 items / 1 error
 
 =================================== ERRORS ====================================
-_____________________ ERROR collecting tests/test_auth.py _____________________
-ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_auth.py'.
+____________________ ERROR collecting tests/test_resume.py ____________________
+ImportError while importing test module 'D:\vs\projects\job-market-intelligence\tests\test_resume.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 C:\Users\SWAMI\AppData\Local\Programs\Python\Python314\Lib\importlib\__init__.py:88: in import_module
     return _bootstrap._gcd_import(name[level:], package, level)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests\test_auth.py:9: in <module>
-    from src.api import auth
-E   ImportError: cannot import name 'auth' from 'src.api' (D:\vs\projects\job-market-intelligence\src\api\__init__.py)
+tests\test_resume.py:8: in <module>
+    from scripts import cleanup_resumes
+E   ImportError: cannot import name 'cleanup_resumes' from 'scripts' (unknown location)
 ============================== warnings summary ===============================
 .venv\Lib\site-packages\fastapi\testclient.py:1
   D:\vs\projects\job-market-intelligence\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
@@ -29,68 +29,62 @@ E   ImportError: cannot import name 'auth' from 'src.api' (D:\vs\projects\job-ma
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 =========================== short test summary info ===========================
-ERROR tests/test_auth.py
+ERROR tests/test_resume.py
 !!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
-========================= 1 warning, 1 error in 3.27s =========================
+========================= 1 warning, 1 error in 2.31s =========================
 ```
 
-## 2. TDD Green (after implementation)
+## 2. TDD Green (after implementation & warning cleanup refactor)
 
 Command: `.\.venv\Scripts\pytest.exe -v` (exit code `0`)
 
 ```text
-tests/test_api.py::test_normalise_database_url_rewrites_postgres_schemes PASSED [  2%]
-tests/test_api.py::test_search_returns_jobs_with_sorted_skills PASSED    [  4%]
-tests/test_api.py::test_search_passes_city_and_limit_parameters PASSED   [  6%]
-tests/test_api.py::test_search_returns_422_for_missing_or_empty_q PASSED [  8%]
-tests/test_api.py::test_search_returns_422_for_invalid_limit PASSED      [ 10%]
-tests/test_api.py::test_skills_with_and_without_city PASSED              [ 12%]
-tests/test_api.py::test_stats_returns_market_summary PASSED              [ 14%]
-tests/test_auth.py::test_hash_and_verify_password PASSED                 [ 16%]
-tests/test_auth.py::test_create_and_decode_access_token PASSED           [ 18%]
-tests/test_auth.py::test_signup_creates_user_and_normalises_email PASSED [ 20%]
-tests/test_auth.py::test_signup_rejects_duplicate_short_password_and_bad_email PASSED [ 22%]
-tests/test_auth.py::test_login_returns_bearer_token_and_rejects_wrong_password PASSED [ 24%]
-tests/test_auth.py::test_auth_me_requires_valid_bearer_token PASSED      [ 26%]
-tests/test_auth.py::test_public_endpoints_remain_accessible_without_auth PASSED [ 28%]
-tests/test_auth.py::test_users_migration_sql_is_idempotent PASSED        [ 30%]
+tests/test_resume.py::test_extract_pdf_text_and_rejects_corrupt_bytes PASSED [ 59%]
+tests/test_resume.py::test_upload_resume_parses_skills_and_sets_10_day_default PASSED [ 61%]
+tests/test_resume.py::test_upload_resume_accepts_30_days_and_blank_text_message PASSED [ 62%]
+tests/test_resume.py::test_upload_resume_rejects_non_pdf_large_file_bad_retention_and_no_auth PASSED [ 64%]
+tests/test_resume.py::test_get_resume_metadata_never_returns_bytes_and_404_when_missing PASSED [ 66%]
+tests/test_resume.py::test_delete_resume_removes_resume_and_skills PASSED [ 67%]
+tests/test_resume.py::test_get_profile_skills_works_without_resume_row PASSED [ 69%]
+tests/test_resume.py::test_cleanup_resumes_deletes_only_expired_resumes PASSED [ 71%]
+tests/test_resume.py::test_resumes_migration_and_workflow_files PASSED   [ 72%]
 ...
-======================== 50 passed, 1 warning in 4.31s ========================
+======================== 59 passed, 1 warning in 4.35s ========================
 ```
 
-All 8 earlier test files were untouched (`git diff --name-only` returned empty).
+All 9 earlier test files were untouched (`git diff --name-only` returned empty). Two Starlette deprecation constants (`HTTP_413_CONTENT_TOO_LARGE`, `HTTP_422_UNPROCESSABLE_CONTENT`) were updated while green.
 
-## 3. Idempotent Migration (run twice) & `JWT_SECRET` Presence Check
+## 3. Idempotent Migration (run twice)
 
-Command: `.\.venv\Scripts\python.exe scripts/migrate_users.py; .\.venv\Scripts\python.exe scripts/migrate_users.py; .\.venv\Scripts\python.exe -c "import src.config; print('JWT_SECRET_SET:', bool(src.config.JWT_SECRET))"` (exit code `0`)
+Command: `.\.venv\Scripts\python.exe scripts/migrate_resumes.py; .\.venv\Scripts\python.exe scripts/migrate_resumes.py` (exit code `0`)
 
 ```text
-Migration applied from 004_users.sql.
-users row count: 0
-Migration applied from 004_users.sql.
-users row count: 0
-JWT_SECRET_SET: True
+Migration applied from 005_resumes.sql.
+resumes row count: 0, user_skills row count: 0
+Migration applied from 005_resumes.sql.
+resumes row count: 0, user_skills row count: 0
 ```
 
-## 4. End-to-End `curl` Checks (`http://127.0.0.1:8000`) & Postgres Verification
+## 4. End-to-End Upload, Re-upload, Cleanup & Delete (`http://127.0.0.1:8000`)
 
-Command: `.\.venv\Scripts\python.exe verify_phase8.py` (starts `uvicorn` on `127.0.0.1:8000`, runs `curl.exe`, masks `access_token`, stops `uvicorn`, queries `users`; exit code `0`)
+Command: `.\.venv\Scripts\python.exe verify_phase9.py` (exit code `0`; temporary smoke user cleaned up in `finally:`)
 
 ```text
-CURL_SIGNUP_STATUS: 201
-CURL_SIGNUP_BODY: {"id":1,"email":"student_phase8@example.com","created_at":"2026-12-29T12:58:22.041044Z"}
-CURL_LOGIN_STATUS: 200
-CURL_LOGIN_BODY: {"access_token": "<redacted>", "token_type": "bearer"}
-CURL_ME_VALID_STATUS: 200
-CURL_ME_VALID_BODY: {"id":1,"email":"student_phase8@example.com","created_at":"2026-12-29T12:58:22.041044Z"}
-CURL_LOGIN_WRONG_PW_STATUS: 401
-CURL_LOGIN_WRONG_PW_BODY: {"detail":"Invalid email or password."}
-CURL_ME_BAD_TOKEN_STATUS: 401
-CURL_ME_BAD_TOKEN_BODY: {"detail":"Invalid or missing authentication token."}
-CURL_STATS_PUBLIC_STATUS: 200
-DB_USER_ROW: {'email': 'student_phase8@example.com', 'is_hashed': True, 'hash_prefix': '$2b$'}
+UPLOAD_1_STATUS: 200 BODY: {'file_name': 'cv_v1.pdf', 'uploaded_at': '2026-12-29T16:57:16.354022Z', 'expires_at': '2027-01-08T16:57:16.354022Z', 'skills_count': 3, 'retention_days': 10, 'message': None}
+DB_AFTER_UPLOAD_1_RESUMES: {'n': 1, 'file_name': 'cv_v1.pdf', 'days': 10}
+DB_AFTER_UPLOAD_1_SKILLS: ['power bi', 'python', 'sql']
+UPLOAD_2_STATUS: 200 BODY: {'file_name': 'cv_v2.pdf', 'uploaded_at': '2026-12-29T16:57:18.230011Z', 'expires_at': '2027-01-28T16:57:18.230011Z', 'skills_count': 4, 'retention_days': 30, 'message': None}
+DB_AFTER_UPLOAD_2_RESUMES: {'n': 1, 'file_name': 'cv_v2.pdf', 'days': 30}
+DB_AFTER_UPLOAD_2_SKILLS: ['aws', 'docker', 'git', 'sql']
+CLEANUP_DELETED_ROWS: 1
+DB_AFTER_CLEANUP_RESUMES_COUNT: 0
+DB_AFTER_CLEANUP_SKILLS: ['aws', 'docker', 'git', 'sql']
+GET_RESUME_AFTER_CLEANUP_STATUS: 404
+GET_SKILLS_AFTER_CLEANUP: 200 {'skills': ['aws', 'docker', 'git', 'sql']}
+DELETE_RESUME_STATUS: 200 BODY: {'message': 'Resume and extracted skills deleted. Upload a new resume to rebuild your profile.'}
+DB_AFTER_DELETE_RESUMES_COUNT: 0 SKILLS_COUNT: 0
 ```
 
 ## 5. `localhost` Check
 
-Command: `git grep -n "localhost" -- src/ scripts/ sql/ tests/ .env.example` returned no matches (exit code `1`).
+Command: `git grep -n "localhost" -- src/ scripts/ sql/ tests/ .github/` returned no matches (exit code `1`).

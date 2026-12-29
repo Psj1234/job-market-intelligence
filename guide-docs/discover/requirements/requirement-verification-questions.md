@@ -1,76 +1,76 @@
-# Requirement Verification Questions — Phase 8 (v2, Phase 2: User Accounts & JWT Auth)
+# Requirement Verification Questions — Phase 9 (v2, Phase 3: Resume Upload, Retention & Daily Cleanup)
 
 Please fill in `[Answer]:` under each question (e.g. `A`, `B`, or your own note).
 
 ## Assumptions I am making
-1. Existing `/search`, `/skills`, and `/stats` endpoints stay completely public and unchanged in behaviour.
-2. `JWT_SECRET` will be added to `.env.example` (blank) and read in `src/config.py` from `.env`; I will never read, print, or commit `.env`.
-3. `passwords`, `password_hash`, `access_token`, and `JWT_SECRET` are never logged, returned in error messages, or printed to console/audit files (`GET /auth/me` returns only `id`, `email`, `created_at`).
-4. Passwords shorter than 8 characters are rejected with HTTP `422` (FastAPI/Pydantic validation) before touching the database.
-5. JWT tokens use `sub` = stringified `user.id`, `iat`, and `exp` = `iat + 24 hours` (UTC).
-6. Local end-to-end `curl` verification runs against `http://127.0.0.1:8000` (never `localhost`), and automated unit tests use FastAPI `TestClient` with a mocked database dependency so `pytest` needs no live Postgres.
+1. All four `/profile/*` endpoints require a valid JWT via `Depends(get_current_user)`; existing `/search`, `/skills`, `/stats`, and `/auth/*` endpoints stay unchanged.
+2. `resumes.user_id` has a `UNIQUE` constraint and `ON DELETE CASCADE` to `users(id)` so each user can have at most one resume row, enforced by the database.
+3. `POST /profile/resume` reads at most `5 MB + 1 byte` (5,242,880 bytes max) and rejects `retention_days` values other than `10` or `30` with HTTP `422`.
+4. Resume text, raw PDF bytes, and `DATABASE_URL` are never logged, printed, or returned by any endpoint.
+5. `pypdf` will be added to `requirements.txt` and installed into `.venv` to parse PDF text using the existing `extract_skills()` function in `src/transform/skills.py`.
+6. Tests will generate tiny valid in-memory PDFs (or patch the parser for error cases) and use `TestClient` with a mocked DB, while live verification uses `127.0.0.1:8000` (never `localhost`) and Postgres.
 
 ---
 
-## Q1. Which password hashing library should we use?
-- **A (Recommended):** `bcrypt` directly (`bcrypt.hashpw` / `bcrypt.checkpw`). *(Recommended because `passlib` has known incompatibilities with newer `bcrypt` versions and Python 3.14, while `bcrypt` directly is simple, standard, and has zero wrapper bugs.)*
-- **B:** `passlib[bcrypt]` pinned to an older `bcrypt<4.1`.
-- **C:** `argon2-cffi` instead of bcrypt.
-- **D:** Stdlib `hashlib.scrypt` instead of bcrypt.
+## Q1. How strictly should we validate that an uploaded file is a PDF?
+- **A (Recommended):** Check all three: `.pdf` filename extension (or `application/pdf` content type), `%PDF-` header magic bytes (`400` if not a PDF), size `<= 5 MB` (`413` if too large), and catch `pypdf` parse errors (`400`). *(Recommended because checking magic bytes stops someone from renaming a `.txt` or `.exe` to `.pdf`, while clear `400`/`413` codes explain the failure.)*
+- **B:** Check `content_type == "application/pdf"` and size `<= 5 MB` only.
+- **C:** Check `.pdf` file extension and size `<= 5 MB` only.
+- **D:** Try parsing with `pypdf` without checking extension, content type, or magic bytes.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q2. Which JWT library and signing algorithm should we use?
-- **A (Recommended):** `PyJWT` with `HS256` (symmetric HMAC using `JWT_SECRET`). *(Recommended because `PyJWT` is lightweight, actively maintained, and standard for single-service FastAPI APIs using a shared `JWT_SECRET`.)*
-- **B:** `python-jose[cryptography]` with `HS256`.
-- **C:** `authlib` with `HS256`.
-- **D:** Custom HMAC-SHA256 signed token without a JWT library.
+## Q2. On a resume re-upload, how should `user_skills` be updated?
+- **A (Recommended):** Replace the user's `user_skills` rows inside the same transaction (delete old rows for that user, insert skills extracted from the new PDF). *(Recommended because `user_skills` should accurately reflect the user's latest resume rather than keeping stale skills from an older upload.)*
+- **B:** Merge new skills into existing `user_skills` (`ON CONFLICT DO NOTHING`) and never remove old skills on re-upload.
+- **C:** Only update `user_skills` if the new PDF has more skills than before.
+- **D:** Leave `user_skills` untouched if rows already exist.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q3. How should we validate and normalise email addresses?
-- **A (Recommended):** Trim whitespace, lowercase the email, and check a simple regex (`^[^@\s]+@[^@\s]+\.[^@\s]+$`) inside Pydantic validation. *(Recommended because it prevents duplicate accounts like `User@Example.com` vs `user@example.com` without adding an extra `email-validator` dependency.)*
-- **B:** Add `pydantic[email]` / `email-validator` and lowercase + trim.
-- **C:** Store emails exactly as typed (case-sensitive) with a simple format check.
-- **D:** Accept any non-empty string for `email`.
+## Q3. What if a valid PDF contains zero recognisable skills from our 24-skill list?
+- **A (Recommended):** Still store the `resumes` row, replace `user_skills` with an empty set, and return `200` with `skills_count: 0` (no error). *(Recommended because a scanned PDF or non-tech resume is still a valid upload, and `GET /profile/resume` / `GET /profile/skills` clearly show `0` skills.)*
+- **B:** Reject the upload with `400 Bad Request` and do not store the resume.
+- **C:** Store the resume row but keep the user's previous `user_skills`.
+- **D:** Reject only if extracted PDF text is completely blank; accept non-blank PDFs with 0 skills.
+- **Other (please describe):**
+
+[Answer]: A, return a short message alongside 200 when the extracted text is blank (e.g. "no text found — it may be a scanned PDF"), so the user knows why skills are 0.
+
+---
+
+## Q4. How should the daily cleanup workflow run?
+- **A (Recommended):** Add `scripts/cleanup_resumes.py` (executes `DELETE FROM resumes WHERE expires_at < NOW()` and prints the deleted row count) and run it from `.github/workflows/cleanup_resumes.yml` daily at `21:30 UTC` (`03:00 IST`, `cron: "30 21 * * *"`) plus `workflow_dispatch`. *(Recommended because a Python script is directly unit-testable, runnable locally without `psql`, and matches our existing `weekly_ingest.yml` pattern.)*
+- **B:** Run `psql "$DATABASE_URL" -c "DELETE FROM resumes WHERE expires_at < NOW();"` inline in the workflow.
+- **C:** Schedule at midnight UTC (`cron: "0 0 * * *"`) with an inline Python one-liner.
+- **D:** Run cleanup automatically inside `GET /profile/resume` instead of a GitHub Actions workflow.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q4. What should happen when `JWT_SECRET` is missing or empty?
-- **A (Recommended):** Raise a clear `RuntimeError("JWT_SECRET must be set in .env")` when creating or verifying a token. *(Recommended because failing loudly prevents accidentally signing tokens with a blank or hardcoded secret, while keeping public endpoints and import-time `pytest` working.)*
-- **B:** Auto-generate a random secret in memory on startup.
-- **C:** Use a hardcoded default secret like `"dev-secret"`.
-- **D:** Refuse to import `src/api/main.py` at startup if `JWT_SECRET` is missing.
+## Q5. What should `GET /profile/resume` return when a user has no active resume (never uploaded, deleted, or expired & cleaned up)?
+- **A (Recommended):** Return `404 Not Found` with `{"detail": "No resume on file. Upload a PDF resume."}`. *(Recommended because `404` is standard REST when a resource doesn't exist and matches the "new resume is needed" UX.)*
+- **B:** Return `200 OK` with `{"file_name": null, "uploaded_at": null, "expires_at": null, "skills_count": 0}`.
+- **C:** Return `204 No Content`.
+- **D:** Return `200 OK` with `{"status": "missing", "skills_count": <n>}`.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q5. What should `POST /auth/signup` return, and what status code for duplicate emails?
-- **A (Recommended):** Return `201 Created` with `{id, email, created_at}` (no `password_hash`), and `409 Conflict` for duplicate emails. *(Recommended because `201`/`409` are standard REST codes and separating signup from login matches the `signup → login → /auth/me` flow.)*
-- **B:** Return `200 OK` with `{id, email, created_at}`, and `400 Bad Request` for duplicates.
-- **C:** Return `201 Created` with `{access_token, token_type: "bearer"}`, and `409 Conflict` for duplicates.
-- **D:** Return `200 OK` with `{message: "created"}`, and `422` for duplicates.
-- **Other (please describe):**
-
-[Answer]: A
-
----
-
-## Q6. How should we create the `users` table in Postgres?
-- **A (Recommended):** Add `CREATE TABLE IF NOT EXISTS users (...)` to `sql/001_schema.sql` **and** add `sql/004_users.sql` + `scripts/migrate_users.py` (idempotent). *(Recommended because it keeps fresh installs complete via `001_schema.sql` and matches Phase 7's safe migration pattern for the existing live database.)*
-- **B:** Add `users` to `sql/001_schema.sql` only and re-run `scripts/setup_db.py`.
-- **C:** Add `sql/004_users.sql` only and apply it manually in SQL Editor.
+## Q6. How should we structure the database migration for `resumes` and `user_skills`?
+- **A (Recommended):** Add both tables to `sql/001_schema.sql` **and** create idempotent `sql/005_resumes.sql` + `scripts/migrate_resumes.py`. *(Recommended because it keeps fresh installs complete via `001_schema.sql` and matches Phases 7 & 8's safe migration pattern for the live Neon DB.)*
+- **B:** Add both tables to `sql/001_schema.sql` only and re-run `scripts/setup_db.py`.
+- **C:** Create `sql/005_resumes.sql` only and apply manually in SQL Editor.
 - **D:** Introduce Alembic migrations now.
 - **Other (please describe):**
 

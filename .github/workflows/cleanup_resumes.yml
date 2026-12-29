@@ -1,0 +1,29 @@
+name: Daily Expired Resume Cleanup
+
+on:
+  schedule:
+    # Daily at 03:00 IST (UTC+05:30) = 21:30 UTC
+    - cron: "30 21 * * *"
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Delete expired resumes
+        run: python scripts/cleanup_resumes.py
