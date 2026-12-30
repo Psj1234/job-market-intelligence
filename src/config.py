@@ -23,3 +23,4 @@ JWT_SECRET = os.getenv("JWT_SECRET") or None
 _raw_cors = os.getenv("CORS_ORIGINS") or "http://127.0.0.1:3000"
 CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
 CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX") or r"^https://.*\.vercel\.app$"
+REDIS_URL = os.getenv("REDIS_URL") or None

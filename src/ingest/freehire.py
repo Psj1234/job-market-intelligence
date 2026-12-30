@@ -322,6 +322,11 @@ def run_freehire_ingest(
             f"freehire done. Total fetched: {total_fetched}, "
             f"inserted: {total_inserted}, deduped: {total_merged_dups}."
         )
+        if total_inserted > 0:
+            from src.api.cache import bump_cache_version
+
+            if bump_cache_version():
+                print("Cache invalidated (global version bumped).")
     finally:
         engine.dispose()
 

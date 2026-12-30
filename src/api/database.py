@@ -1,7 +1,9 @@
 from collections.abc import Generator
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
 
+from fastapi import Request
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Connection
 
@@ -30,3 +32,18 @@ def get_db() -> Generator[Connection, None, None]:
     engine = _get_engine()
     with engine.connect() as conn:
         yield conn
+
+
+@contextmanager
+def open_db(request: Request) -> Generator[Connection, None, None]:
+    """Lazily open a DB connection only when needed (respects FastAPI overrides)."""
+    provider = request.app.dependency_overrides.get(get_db, get_db)
+    gen = provider()
+    conn = next(gen)
+    try:
+        yield conn
+    finally:
+        try:
+            next(gen)
+        except StopIteration:
+            pass

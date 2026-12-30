@@ -1,23 +1,35 @@
-# Code Generation Plan — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
+# Code Generation Plan — Phase 12 (v2, Phase 6: Redis Caching, /health & Rate Limiting)
 
-Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green).
+Each step will be checked off as it runs in Stage 6 (Code and test run). New tests are written and run **before** the code they check (red, then green), using bare `pytest`.
 
-## Unit 1: FastAPI CORS + Next.js scaffold & shared helpers (TDD)
-- [x] **Step 1 (TDD — Red, backend):** Create `tests/test_cors.py` testing preflight `OPTIONS` / `GET /stats` allow `http://127.0.0.1:3000` and `https://my-app.vercel.app`, and disallow `https://evil.example.com`. Run bare `.\.venv\Scripts\pytest.exe` and quote the real failing output.
-- [x] **Step 2:** Add `CORS_ORIGINS` and `CORS_ORIGIN_REGEX` to `.env.example` and `src/config.py`, and add `CORSMiddleware` to `src/api/main.py` (no wildcard `*`).
-- [x] **Step 3 (TDD — Green, backend):** Re-run bare `.\.venv\Scripts\pytest.exe -v` and confirm all backend tests pass.
-- [x] **Step 4:** Scaffold `frontend/` with `npx create-next-app@latest frontend --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-npm --yes` and add `frontend/.env.example` (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8000`).
-- [x] **Step 5 (TDD — Red, frontend):** Create `frontend/tests/helpers.test.mjs` testing `buildQueryString`, `buildApplyUrl`, `formatUtcTimestamp`, `getMatchTone`, and `authHeader`. Run `node --test frontend/tests/helpers.test.mjs` and quote the real failing output.
-- [x] **Step 6:** Read `modern-web-guidance` skill (per instructions for HTML/CSS/client JS), then implement `frontend/src/lib/` (`constants.ts`, `helpers.mjs`/`helpers.ts`, `types.ts`, `auth.ts`, `api.ts`). Re-run `node --test frontend/tests/helpers.test.mjs` (TDD — Green).
+## Unit 1: Cache helper, `/health`, rate limiting & invalidation hooks (TDD)
+- [x] **Step 1 (TDD — Red):** Create `tests/test_cache_health_ratelimit.py` testing:
+  - `/search` `X-Cache: MISS` → `HIT` (DB queried once) → `MISS` after `bump_cache_version()`
+  - `/match` caches per user & query params; `bump_user_cache_version(user_id)` invalidates only that user
+  - `REDIS_URL=None` and `RedisError` fall back gracefully with `X-Cache: BYPASS` and `200`
+  - `GET /health`: DB ok + cache ok (`200`), DB ok + cache disabled (`200`), DB ok + cache error (`200`), DB error (`503`)
+  - Rate limit (`slowapi` `60/minute` per IP) returns `429` with `Retry-After` after threshold
+  - `CORSMiddleware` exposes `X-Cache` and `Retry-After`
+  Run bare `.\.venv\Scripts\pytest.exe` and quote the real failing output.
+- [x] **Step 2:** Add `redis` and `slowapi` to `requirements.txt` and install them into `.venv`.
+- [x] **Step 3:** Add blank `REDIS_URL=` to `.env.example` and expose `REDIS_URL = os.getenv("REDIS_URL") or None` in `src/config.py`.
+- [x] **Step 4:** Create `src/api/cache.py` (`CACHE_TTL_SECONDS = 300`, `2s` timeouts, graceful fallback, version keys, key builders, JSON get/set helpers).
+- [x] **Step 5:** Update `src/api/main.py` adding `slowapi` limiter (`60/minute` on public read routes + `429` handler), `expose_headers=["X-Cache", "Retry-After"]` on CORS, `GET /health`, caching on `/search` & `/match`, and per-user version bump on resume upload/delete.
+- [x] **Step 6:** Wire `bump_cache_version()` into the end of `src/ingest/run_ingest.py`, `src/ingest/freehire.py`, and `src/transform/run_skills.py` (never fails a run if Redis is unset or unreachable).
+- [x] **Step 7 (TDD — Green):** Run bare `.\.venv\Scripts\pytest.exe -v` and confirm all tests pass (all 12 prior test files untouched).
 
-## Unit 2: UI components, all 8 pages, production build & deployment handoff
-- [x] **Step 7:** Update `frontend/src/app/globals.css` and `layout.tsx` (clean light editorial/product theme, `Inter` font, off-white canvas, deep teal accent), and create shared components in `frontend/src/components/` (`Navbar.tsx`, `ColdStartBanner.tsx`, `MatchBadge.tsx`, `SkillChips.tsx`, `FilterBar.tsx`).
-- [x] **Step 8:** Build all 8 Next.js App Router pages: `/`, `/login`, `/signup`, `/upload`, `/for-you`, `/jobs/[id]`, `/search`, and `/profile`.
-- [x] **Step 9:** Run `npm run build` in `frontend/`, re-run `node --test frontend/tests/helpers.test.mjs` and bare `.\.venv\Scripts\pytest.exe -v`, check for `localhost` references, and update `README.md` with frontend instructions.
-- [x] **Step 10:** Write `guide-docs/build/test-report.md` quoting every real red/green/build output, then pause for pushing Phases 7–11 to GitHub (setting `JWT_SECRET` on Render) and deploying `frontend/` on Vercel (Root Directory = `frontend`, `NEXT_PUBLIC_API_URL=https://job-market-intelligence-zqzz.onrender.com`) so we can verify the live Vercel URL end to end before Finish.
+## Unit 2: Live verification & test report
+- [x] **Step 8:** Check `bool(src.config.REDIS_URL)` (never printing the value!). Start `uvicorn src.api.main:app --host 127.0.0.1 --port 8000` in one command and verify:
+  - `GET /health` (`200`, DB + cache status)
+  - Two identical `GET /search?q=sql&limit=3` calls (`X-Cache: MISS` → `X-Cache: HIT`, with timings)
+  - Call `bump_cache_version()` → third `GET /search?q=sql&limit=3` (`X-Cache: MISS`)
+  - Hit `GET /stats` past `60/minute` → confirm `429`
+  - Stop server cleanly.
+- [x] **Step 9:** Check for `localhost` references and write `guide-docs/build/test-report.md` quoting every real output.
 
 ## Success criteria mapped to steps
-1. Public Vercel URL opens; sign up → upload → "For you" feed → job detail → Apply opens source link in a new tab → **Step 8, Step 9, Step 10**
-2. Filters change the feed; Delete now asks for a new resume → **Step 8, Step 10**
-3. Backend `pytest` still passes → **Step 3, Step 9**
-4. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 3, Step 5, Step 6, Step 10**
+1. Second identical `/match` or `/search` call served from cache & cleared after ingest run → **Step 7, Step 8**
+2. `/health` returns `200` with database & cache status → **Step 7, Step 8**
+3. Rate limit returns `429` after threshold → **Step 7, Step 8**
+4. `pytest` passes → **Step 7**
+5. Test report quotes each new test failing before code and passing after (red, then green) → **Step 1, Step 7, Step 9**

@@ -1,26 +1,34 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
+from fastapi.security import HTTPAuthorizationCredentials
 from src.api.auth import (
+    GET_USER_BY_ID_SQL,
     LoginRequest,
     SignupRequest,
     TokenResponse,
     UserOut,
+    _BEARER_SCHEME,
+    _extract_bearer_user_id,
     create_access_token,
     get_current_user,
     get_optional_current_user,
     hash_password,
     verify_password,
 )
-from src.api.database import get_db, normalise_database_url  # noqa: F401
+from src.api import cache
+from src.api.database import get_db, normalise_database_url, open_db  # noqa: F401
 from src.config import CORS_ORIGIN_REGEX, CORS_ORIGINS
 from src.api.matching import (
     APPLIES_PER_CATEGORY_SQL,
@@ -61,11 +69,25 @@ from src.api.resume import (
 )
 from src.transform.skills import extract_skills
 
+limiter = Limiter(key_func=get_remote_address, default_limits=[])
+
 app = FastAPI(
     title="Job Market Intelligence API",
     description="Search India data-role job postings, top skills by city, and market summary stats.",
     version="0.1.0",
 )
+
+app.state.limiter = limiter
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"detail": "Rate limit exceeded. Please try again in a minute."},
+        headers={"Retry-After": "60"},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,6 +96,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Cache", "Retry-After"],
 )
 
 
@@ -169,16 +192,52 @@ STATS_SQL = text(
 )
 
 
+@app.get("/health")
+def health_check(conn: Connection = Depends(get_db)) -> JSONResponse:
+    db_status = "ok"
+    http_status = status.HTTP_200_OK
+    try:
+        conn.execute(text("SELECT 1;")).scalar()
+    except Exception:
+        db_status = "error"
+        http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    cache_status = cache.cache_health_status()
+    return JSONResponse(
+        status_code=http_status,
+        content={
+            "status": "ok" if db_status == "ok" else "error",
+            "database": db_status,
+            "cache": cache_status,
+        },
+    )
+
+
 @app.get("/search", response_model=list[JobSearchResult])
+@limiter.limit("60/minute")
 def search_jobs(
+    request: Request,
+    response: Response,
     q: str = Query(..., min_length=1, description="Keyword to search in title and description."),
     city: str | None = Query(default=None, description="Optional city/location filter."),
     category: str | None = Query(default=None, description="Optional job category filter."),
     location: str | None = Query(default=None, description="Optional location filter."),
     job_type: str | None = Query(default=None, description="Optional employment type filter."),
     limit: int = Query(default=20, ge=1, le=100, description="Max results to return (1-100)."),
-    conn: Connection = Depends(get_db),
-) -> list[JobSearchResult]:
+) -> Any:
+    cache_params = {
+        "q": q.strip().lower(),
+        "city": (city or "").strip().lower(),
+        "category": (category or "").strip().lower(),
+        "location": (location or "").strip().lower(),
+        "job_type": (job_type or "").strip().lower(),
+        "limit": limit,
+    }
+    cache_key = cache.get_search_cache_key(cache_params)
+    hit, cached = cache.get_cached_json(cache_key)
+    if hit:
+        return JSONResponse(content=cached, headers={"X-Cache": "HIT"})
+
     params: dict[str, Any] = {"q": f"%{q.strip()}%", "limit": limit}
     clauses: list[str] = []
     if city is not None and city.strip():
@@ -195,9 +254,10 @@ def search_jobs(
         params["job_type"] = f"%{job_type.strip()}%"
 
     query = text(SEARCH_SQL_BASE.format(city_clause="\n    ".join(clauses)))
-    rows = conn.execute(query, params).mappings().all()
+    with open_db(request) as conn:
+        rows = conn.execute(query, params).mappings().all()
 
-    return [
+    results = [
         JobSearchResult(
             job_id=row["job_id"],
             title=row["title"],
@@ -209,10 +269,16 @@ def search_jobs(
         )
         for row in rows
     ]
+    serialised = [item.model_dump(mode="json") for item in results]
+    stored = cache.set_cached_json(cache_key, serialised)
+    response.headers["X-Cache"] = "MISS" if stored else "BYPASS"
+    return results
 
 
 @app.get("/skills", response_model=list[SkillCount])
+@limiter.limit("60/minute")
 def get_skills(
+    request: Request,
     city: str | None = Query(default=None, description="Optional city filter."),
     conn: Connection = Depends(get_db),
 ) -> list[SkillCount]:
@@ -228,7 +294,8 @@ def get_skills(
 
 
 @app.get("/stats", response_model=MarketStats)
-def get_stats(conn: Connection = Depends(get_db)) -> MarketStats:
+@limiter.limit("60/minute")
+def get_stats(request: Request, conn: Connection = Depends(get_db)) -> MarketStats:
     row = conn.execute(STATS_SQL).mappings().one()
     return MarketStats(
         total_postings=int(row["total_postings"]),
@@ -340,6 +407,7 @@ async def upload_resume(
             {"user_id": current_user.id, "skill": skill},
         )
     conn.commit()
+    cache.bump_user_cache_version(current_user.id)
 
     hint = SCANNED_PDF_MESSAGE if not pdf_text.strip() else None
     return ResumeUploadResponse(
@@ -383,6 +451,7 @@ def delete_resume(
     conn.execute(DELETE_RESUME_SQL, {"user_id": current_user.id})
     conn.execute(DELETE_USER_SKILLS_SQL, {"user_id": current_user.id})
     conn.commit()
+    cache.bump_user_cache_version(current_user.id)
     return DeleteResumeResponse(
         message="Resume and extracted skills deleted. Upload a new resume to rebuild your profile."
     )
@@ -402,29 +471,30 @@ def get_profile_skills(
 
 @app.get("/match", response_model=list[MatchedJob])
 def match_jobs(
+    request: Request,
+    response: Response,
     category: str | None = Query(default=None, description="Optional job category filter."),
     location: str | None = Query(default=None, description="Optional location filter."),
     job_type: str | None = Query(default=None, description="Optional employment type filter."),
     limit: int = Query(default=20, ge=1, le=100, description="Max ranked results (1-100)."),
-    current_user: UserOut = Depends(get_current_user),
-    conn: Connection = Depends(get_db),
-) -> list[MatchedJob]:
-    skill_rows = conn.execute(
-        GET_USER_SKILLS_SQL,
-        {"user_id": current_user.id},
-    ).fetchall()
-    user_skills = {row[0] for row in skill_rows}
+    credentials: HTTPAuthorizationCredentials | None = Depends(_BEARER_SCHEME),
+) -> Any:
+    user_override = request.app.dependency_overrides.get(get_current_user)
+    if user_override is not None:
+        user_id = user_override().id
+    else:
+        user_id = _extract_bearer_user_id(credentials)
 
-    resume_row = conn.execute(
-        GET_USER_RESUME_BYTES_SQL,
-        {"user_id": current_user.id},
-    ).mappings().first()
-    resume_text = ""
-    if resume_row is not None and resume_row.get("file_bytes"):
-        try:
-            resume_text = extract_pdf_text(bytes(resume_row["file_bytes"]))
-        except ValueError:
-            resume_text = ""
+    cache_params = {
+        "category": (category or "").strip().lower(),
+        "location": (location or "").strip().lower(),
+        "job_type": (job_type or "").strip().lower(),
+        "limit": limit,
+    }
+    cache_key = cache.get_match_cache_key(user_id, cache_params)
+    hit, cached = cache.get_cached_json(cache_key)
+    if hit:
+        return JSONResponse(content=cached, headers={"X-Cache": "HIT"})
 
     filters: list[str] = []
     params: dict[str, Any] = {}
@@ -439,13 +509,46 @@ def match_jobs(
         params["job_type"] = f"%{job_type.strip()}%"
 
     query = text(MATCH_JOBS_SQL_BASE.format(filters="\n    ".join(filters)))
-    job_rows = [dict(row) for row in conn.execute(query, params).mappings().all()]
+    with open_db(request) as conn:
+        if user_override is None:
+            user_row = conn.execute(GET_USER_BY_ID_SQL, {"user_id": user_id}).mappings().first()
+            if user_row is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or missing authentication token.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        skill_rows = conn.execute(
+            GET_USER_SKILLS_SQL,
+            {"user_id": user_id},
+        ).fetchall()
+        user_skills = {row[0] for row in skill_rows}
+
+        resume_row = conn.execute(
+            GET_USER_RESUME_BYTES_SQL,
+            {"user_id": user_id},
+        ).mappings().first()
+        resume_text = ""
+        if resume_row is not None and resume_row.get("file_bytes"):
+            try:
+                resume_text = extract_pdf_text(bytes(resume_row["file_bytes"]))
+            except ValueError:
+                resume_text = ""
+
+        job_rows = [dict(row) for row in conn.execute(query, params).mappings().all()]
+
     ranked = rank_jobs(user_skills, resume_text, job_rows, limit=limit)
-    return [MatchedJob(**item) for item in ranked]
+    results = [MatchedJob(**item) for item in ranked]
+    serialised = [item.model_dump(mode="json") for item in results]
+    stored = cache.set_cached_json(cache_key, serialised)
+    response.headers["X-Cache"] = "MISS" if stored else "BYPASS"
+    return results
 
 
 @app.get("/jobs/{job_id}", response_model=JobDetail)
+@limiter.limit("60/minute")
 def get_job_detail(
+    request: Request,
     job_id: int,
     conn: Connection = Depends(get_db),
 ) -> JobDetail:
@@ -497,7 +600,8 @@ def track_apply_redirect(
 
 
 @app.get("/analytics/applies", response_model=ApplyAnalytics)
-def get_apply_analytics(conn: Connection = Depends(get_db)) -> ApplyAnalytics:
+@limiter.limit("60/minute")
+def get_apply_analytics(request: Request, conn: Connection = Depends(get_db)) -> ApplyAnalytics:
     top_rows = conn.execute(MOST_APPLIED_JOBS_SQL).mappings().all()
     cat_rows = conn.execute(APPLIES_PER_CATEGORY_SQL).mappings().all()
     day_rows = conn.execute(APPLIES_PER_DAY_SQL).mappings().all()

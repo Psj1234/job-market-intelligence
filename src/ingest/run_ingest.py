@@ -301,6 +301,11 @@ def run(
         f"total deduped: {total_deduped}."
     )
     print(f"Estimated credits used: {credits_used}")
+    if total_upserted > 0:
+        from src.api.cache import bump_cache_version
+
+        if bump_cache_version():
+            print("Cache invalidated (global version bumped).")
 
 
 def main() -> None:

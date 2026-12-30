@@ -1,77 +1,75 @@
-# Requirement Verification Questions — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
+# Requirement Verification Questions — Phase 12 (v2, Phase 6: Redis Caching, /health & Rate Limiting)
 
 Please fill in `[Answer]:` under each question (e.g. `A`, `B`, or your own note).
 
 ## Assumptions I am making
-1. `frontend/` is scaffolded with `create-next-app` using App Router, TypeScript, Tailwind CSS, and `npm` (Node `v22.22.0` / npm `10.9.4` are already installed).
-2. `frontend/.env.example` documents `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000` (never `localhost`); production on Vercel points to `https://job-market-intelligence-zqzz.onrender.com`.
-3. All 8 required routes will be built: `/`, `/login`, `/signup`, `/upload`, `/for-you`, `/jobs/[id]`, `/search`, and `/profile`, plus a shared top navigation bar showing login state.
-4. `Apply` on `/jobs/[id]` (and `/for-you`) is an `<a href="${API_URL}/go/${job_id}" target="_blank" rel="noopener noreferrer">` link so clicks are logged in `apply_clicks` and open the source posting in a new tab.
-5. Note on deployment: local commits from Phases 7–10 (`5d1a98f`..`8a4fcf3`) must be pushed to GitHub (and `JWT_SECRET` set on Render) before the live Vercel app can reach the v2 endpoints; I will ask before pushing.
-6. Backend `pytest` remains green (`66+` tests) and we will add a CORS test before wiring `CORSMiddleware`.
+1. `REDIS_URL` is added blank to `.env.example` and read in `src/config.py` (never modifying or printing `.env`). No Redis service is added to `docker-compose.yml`.
+2. We use `redis` (TCP `rediss://` / `redis://`, not Upstash REST) with `CACHE_TTL_SECONDS = 300`, keeping cache keys deterministic (`jmi:v{global_ver}:search:...` and `jmi:v{global_ver}:u{user_id}:uv{user_ver}:match:...`).
+3. If `REDIS_URL` is unset, the API runs cleanly without caching (`cache: "disabled"` on `/health`) and never crashes.
+4. No load balancer or extra API instances are added — single FastAPI service on Render.
+5. `pytest` uses a fake in-memory Redis object (no live Redis required for unit tests), and live verification tests against your hosted `REDIS_URL` (if set in `.env`) using `127.0.0.1:8000` (never `localhost`).
+6. Existing Next.js frontend and backend response JSON shapes stay unchanged so Vercel keeps working with zero breaking changes.
 
 ---
 
-## Q1. Where should the Next.js app store the JWT token?
-- **A (Recommended):** `localStorage` wrapped in a small `frontend/src/lib/auth.ts` helper, attached as `Authorization: Bearer <token>` on API calls. *(Recommended because it works simply with our cross-origin FastAPI backend on Render without adding Next.js proxy API routes; we'll clear it cleanly on logout and `401`.)*
-- **B:** Standard (non-HttpOnly) browser cookie via `document.cookie`.
-- **C:** HttpOnly cookie via Next.js server Route Handlers acting as an API proxy.
-- **D:** In-memory React state only (signed out on every page refresh).
+## Q1. How should cache hits vs misses be visible as evidence?
+- **A (Recommended):** Add an `X-Cache` HTTP response header (`HIT`, `MISS`, or `BYPASS`) on `/search` and `/match`. *(Recommended because it gives crystal-clear HTTP evidence of caching without breaking the JSON list shape the Next.js frontend expects.)*
+- **B:** Wrap JSON responses in `{"cached": true, "data": [...]}` (breaks existing frontend & `tests/test_api.py`).
+- **C:** Print cache hit/miss lines to server stdout only.
+- **D:** Add a separate `/cache/stats` endpoint.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q2. How should CORS be configured on FastAPI?
-- **A (Recommended):** Read comma-separated `CORS_ORIGINS` from env (defaulting to `http://127.0.0.1:3000`) plus optional `CORS_ORIGIN_REGEX` (defaulting to `^https://.*\.vercel\.app$`), with explicit allowed methods/headers and no wildcard `*`. *(Recommended because it works cleanly for local dev and Vercel preview/production URLs without opening the API to every domain.)*
-- **B:** Allow wildcard `allow_origins=["*"]`.
-- **C:** Hardcode only `http://127.0.0.1:3000` and one exact Vercel URL once deployed.
-- **D:** Use a Next.js rewrite proxy in `next.config.ts` instead of enabling FastAPI CORS.
+## Q2. Which events should invalidate the cache?
+- **A (Recommended):** Bump global `jmi:cache_version` after ingestion runs (`run_ingest.py`, `freehire.py`, `run_skills.py`), **and** bump per-user `jmi:user_version:{user_id}` when that user uploads or deletes a resume so `/match` updates immediately. *(Recommended because ingestion refreshes everyone's results while resume changes refresh only that user's matches without wiping other users' cache.)*
+- **B:** Bump global `jmi:cache_version` after ingestion runs only (resume changes wait up to 300s).
+- **C:** Call `FLUSHDB` after every ingestion run.
+- **D:** Delete keys via `SCAN` pattern matching after every run.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q3. What visual style should the Next.js app use?
-- **A (Recommended):** Clean light editorial/product theme — off-white canvas, crisp white cards with subtle borders, dark slate text, deep teal primary accent, emerald/amber match-percentage badges, and clean sans-serif typography (`Inter` via `next/font/google`). *(Recommended because light, high-contrast cards make job descriptions, missing-skill chips, and match scores easy to scan on both desktop and mobile.)*
-- **B:** Dark-mode SaaS dashboard theme (charcoal background, glowing accents).
-- **C:** Minimal monochrome black-and-white wireframe theme.
-- **D:** Vibrant gradient marketing-style layout.
+## Q3. What rate-limit threshold and storage should `slowapi` use?
+- **A (Recommended):** `60/minute` per client IP on the public read endpoints (`/search`, `/skills`, `/stats`, `/jobs/{id}`, `/analytics/applies`) using `slowapi`'s default in-memory storage (returns `429 Too Many Requests`). *(Recommended because we run one API instance, and `60/minute` is generous for normal browsing while stopping runaway scripts without eating hosted Redis command quota.)*
+- **B:** `30/minute` per client IP using in-memory storage.
+- **C:** `10/minute` per client IP using in-memory storage.
+- **D:** `60/minute` per client IP backed by Redis (`REDIS_URL`).
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q4. How should filters on `/for-you` and `/search` populate their options?
-- **A (Recommended):** Use a curated dropdown of our 8 top-level categories (`All`, `data_analytics`, `software_engineering`, `marketing`, `sales`, `finance`, `hr`, `design`, `operations`), a free-text `location` input, and a `job_type` select (`All`, `Full-time`, `Part-time`, `Internship`, `Contractor`). *(Recommended because it needs zero extra backend endpoints and stays directly aligned with `src/ingest/categories.py`.)*
-- **B:** Pure free-text inputs for category, location, and job type.
-- **C:** Add a new backend `GET /filters` endpoint that queries `DISTINCT` values from `raw_jobs`.
-- **D:** Category filter only (skip location and job type selects).
+## Q4. What should `GET /health` return when Postgres is up/down or Redis is disabled/down?
+- **A (Recommended):** Return `200 OK` with `{"status": "ok", "database": "ok", "cache": "ok" | "disabled" | "error"}` whenever Postgres answers (`SELECT 1`), and `503 Service Unavailable` with `"database": "error"` if Postgres fails. *(Recommended because a missing or temporarily down cache shouldn't take the whole API out of service when Postgres is healthy.)*
+- **B:** Return `503` whenever **either** Postgres or Redis fails.
+- **C:** Return `200 OK` always, even when Postgres is down.
+- **D:** Return plain text `"ok"` instead of JSON.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q5. How should we show the last pipeline run and handle the Render cold start?
-- **A (Recommended):** Fetch `GET /stats` on `/` and `/for-you` to display `last_ingest_at` formatted in UTC, and show a friendly loading banner whenever any API request takes longer than 2.5 seconds (`"Waking up the free-tier API — this can take 20–50 seconds on the first request."`). *(Recommended because `/stats` already exists with `last_ingest_at`, so both features work with zero backend changes.)*
-- **B:** Add a new backend `GET /pipeline/last-run` endpoint reading `ingest_runs`.
-- **C:** Show a plain `"Loading..."` spinner without a cold-start explanation.
-- **D:** Omit last pipeline run and show cold-start text immediately on every load.
+## Q5. How should the cache behave if Redis is unreachable or times out at runtime?
+- **A (Recommended):** Use short `2s` connect/socket timeouts, catch `RedisError`, log a brief warning (never logging `REDIS_URL`), and fall back to Postgres with `X-Cache: BYPASS`. *(Recommended because the cache should speed up reads, never turn a transient Redis blip into a `500` outage.)*
+- **B:** Raise `500 Internal Server Error` if Redis fails when `REDIS_URL` is configured.
+- **C:** Retry 3 times with backoff before falling back.
+- **D:** Disable caching permanently until restart after the first error.
 - **Other (please describe):**
 
 [Answer]: A
 
 ---
 
-## Q6. What automated tests should we write for the frontend (TDD)?
-- **A (Recommended):** FastAPI `pytest` test for CORS headers (`tests/test_cors.py`) **plus** Node's built-in test runner (`node --test` on `frontend/src/lib/` pure helpers: URL builder, auth header helper, cold-start/date formatting, query-string builder) and `npm run build` TypeScript check. *(Recommended because `node --test` needs zero extra test packages, runs in milliseconds, and cleanly covers red-then-green TDD alongside `pytest`.)*
-- **B:** Install Vitest + React Testing Library for component tests.
-- **C:** Install Playwright for full browser E2E tests.
-- **D:** Backend `pytest` CORS test only, no frontend unit tests.
+## Q6. Should `CORSMiddleware` expose the `X-Cache` header to browsers?
+- **A (Recommended):** Yes — add `expose_headers=["X-Cache", "Retry-After"]` to `CORSMiddleware`. *(Recommended because browser apps and DevTools can inspect cache hits and rate-limit retry delays cross-origin from Vercel.)*
+- **B:** Leave `expose_headers` unset.
 - **Other (please describe):**
 
 [Answer]: A

@@ -139,6 +139,11 @@ def run() -> None:
     print(
         f"Skills found only in title: {title_only_pairs} / {total_pairs} ({title_only_share:.1f}%)"
     )
+    if inserted_rows > 0:
+        from src.api.cache import bump_cache_version
+
+        if bump_cache_version():
+            print("Cache invalidated (global version bumped).")
 
 
 if __name__ == "__main__":

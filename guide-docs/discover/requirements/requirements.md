@@ -1,29 +1,21 @@
-# Requirements — Phase 11 (v2, Phase 5: Next.js Frontend & Vercel Deployment)
+# Requirements — Phase 12 (v2, Phase 6: Redis Caching, /health & Rate Limiting)
 
 ## Goal
-Ship a clean, responsive Next.js product UI in `frontend/` backed by our FastAPI endpoints (with CORS enabled), covering the full sign-up → upload → match → apply → delete flow, and deploy it on Vercel with Root Directory = `frontend`.
+Add hosted Redis caching (`rediss://`, TCP) for `/match` and `/search` with version-key invalidation, a `GET /health` check, and per-IP `slowapi` rate limiting — keeping one API service and zero breaking changes to the frontend or existing tests.
 
 ## Functional Requirements (each tested once)
 
-- **R1 — FastAPI CORS (`src/config.py`, `src/api/main.py`):** Configure `CORSMiddleware` reading comma-separated `CORS_ORIGINS` (default `http://127.0.0.1:3000`) and `CORS_ORIGIN_REGEX` (default `^https://.*\.vercel\.app$`), explicit methods/headers, no wildcard `*`.
-  - *Test:* `tests/test_cors.py` verifies preflight `OPTIONS` / `GET` allow `http://127.0.0.1:3000` and `https://example-app.vercel.app`, and do not allow arbitrary unrelated origins.
-- **R2 — Shared API/auth/format helpers (`frontend/src/lib/`):** Read `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8000` in `.env.example`), store JWT in `localStorage`, attach `Authorization: Bearer <token>`, build query strings cleanly, format `last_ingest_at` / expiry dates in UTC, and build `/go/{job_id}` URLs.
-  - *Test:* Node built-in test runner (`node --test`) covers URL builder, auth header helper, query builder, date formatter, and match-badge helper (red before code, green after).
-- **R3 — App scaffold & visual design (`frontend/`):** Next.js App Router, TypeScript, Tailwind CSS (`npm`), clean light editorial/product theme (off-white canvas, crisp white cards, slate ink, deep teal accent, emerald/amber match badges, `Inter` font), shared navbar showing login/logout state.
-  - *Test:* `npm run build` succeeds with zero TypeScript or Next.js build errors.
-- **R4 — All 8 pages:**
-  - `/` landing (value prop, live `/stats` market summary + `last_ingest_at`, CTA buttons)
-  - `/login` and `/signup` (JWT auth, clear error messages, redirect to `/upload` or `/for-you`)
-  - `/upload` (PDF upload, `10` or `30`-day retention selector, scanned-PDF hint display)
-  - `/for-you` (ranked `/match` feed, `category`/`location`/`job_type` filters, match % badges, matched/missing skill chips, last pipeline run)
-  - `/jobs/[id]` (full detail, skills, salary, Apply link → `${API_URL}/go/${id}` with `target="_blank" rel="noopener noreferrer"`)
-  - `/search` (public `/search` with keyword + `category`/`location`/`job_type` filters)
-  - `/profile` (extracted skills, resume filename & expiry date, **Delete now** button calling `DELETE /profile/resume` and prompting to upload a new resume)
-  - *Test:* Production build passes; live/local end-to-end walkthrough confirms signup → upload → filter feed → job detail → Apply new tab → Delete now.
-- **R5 — Cold-start UX & deployment:** Show `"Waking up the free-tier API — this can take 20–50 seconds on the first request."` whenever an API call exceeds `2.5s`. Deploy `frontend/` on Vercel with Root Directory = `frontend` and `NEXT_PUBLIC_API_URL` pointing to Render.
-  - *Test:* Public Vercel URL opens cleanly and completes the end-to-end flow once backend commits `5d1a98f`..`8a4fcf3` are pushed and `JWT_SECRET` is set on Render.
+- **R1 — `REDIS_URL` & graceful cache module (`src/config.py`, `src/api/cache.py`):** Expose `REDIS_URL = os.getenv("REDIS_URL") or None` (blank in `.env.example`; no Redis service in `docker-compose.yml`). Connect via `redis.Redis.from_url(..., decode_responses=True, socket_connect_timeout=2, socket_timeout=2)`. If unset or unreachable (`RedisError`), fall back cleanly to Postgres without crashing or logging `REDIS_URL`.
+  - *Test:* Unit tests verify `REDIS_URL=None` returns `cache_status="disabled"` and `X-Cache: BYPASS`, and Redis errors fall back cleanly without crashing.
+- **R2 — Versioned caching on `/search` & `/match` (TTL `300s`):** Cache JSON responses with `TTL = 300` seconds using keys containing global version `jmi:cache_version`, endpoint query params, and (for `/match`) `user_id` + per-user `jmi:user_version:{user_id}`. Set `X-Cache: HIT | MISS | BYPASS` header (exposed via CORS). Bump `jmi:cache_version` after ingestion/skills runs (`run_ingest.py`, `freehire.py`, `run_skills.py`); bump `jmi:user_version:{user_id}` on resume upload/delete.
+  - *Test:* Unit tests with a fake in-memory Redis verify `MISS` → `HIT` (DB queried only once), separate keys per user/params, global version bump clears both `/search` and `/match`, and per-user version bump clears only that user's `/match`. Live run verifies against hosted Redis.
+- **R3 — `GET /health`:** Checks Postgres (`SELECT 1`) and cache (`PING`). Returns `200 OK` with `{"status": "ok", "database": "ok", "cache": "ok" | "disabled" | "error"}` when Postgres answers, and `503` with `"database": "error"` when Postgres fails.
+  - *Test:* `TestClient` tests cover DB ok + cache ok (`200`), DB ok + cache disabled (`200`), DB ok + cache error (`200`), and DB error (`503`).
+- **R4 — Per-IP rate limiting (`slowapi`):** Limit public read endpoints (`/search`, `/skills`, `/stats`, `/jobs/{id}`, `/analytics/applies`) to `60/minute` per client IP using in-memory storage (single service). Return `429 Too Many Requests` (with `Retry-After` exposed via CORS) once exceeded.
+  - *Test:* `TestClient` test hits `/stats` past the threshold and confirms `429` is returned.
 
 ## Guardrails (what must never happen)
-1. **No wildcard CORS `*` and no secrets in `frontend/`:** Only `NEXT_PUBLIC_API_URL` is public; never place `JWT_SECRET`, `DATABASE_URL`, or `RAPIDAPI_KEY` in `frontend/`.
-2. **Never break backend tests or use `localhost`:** Keep all 66+ `pytest` tests green; always use `127.0.0.1` in config, `.env.example`, docs, and checks.
-3. **No raw resume bytes or token logging:** Never print tokens to console or display raw PDF bytes.
+1. **Never crash without Redis or log `REDIS_URL`:** Short `2s` timeouts, catch `RedisError`, never print or log connection strings.
+2. **Never break JSON response shapes or existing tests:** Cache state lives in the `X-Cache` header; all 67 existing `pytest` tests stay green (reset limiter between tests if needed).
+3. **Never add Redis to `docker-compose.yml` or add a load balancer / multiple instances.**
+4. **Always use `127.0.0.1`, never `localhost`.**
