@@ -7,6 +7,7 @@ import { apiRequest } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import { formatUtcTimestamp } from "@/lib/helpers.mjs";
 import type { MarketStats } from "@/lib/types";
+import { Analytics } from "@vercel/analytics/next"
 
 export default function LandingPage() {
   const [stats, setStats] = useState<MarketStats | null>(null);
